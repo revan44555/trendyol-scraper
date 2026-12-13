@@ -1,10 +1,13 @@
 name: Deploy Edge Functions
 
-# Manual only. Run from the GitHub Actions tab ("Run workflow").
-# Needs the repository secret SUPABASE_ACCESS_TOKEN (Supabase account access token).
+# Deploy automatically after pushes to master; manual dispatch remains available.
+# Requires the repository secret SUPABASE_ACCESS_TOKEN (Supabase account access token).
 # Settings for verify_jwt come from supabase/config.toml.
 
 on:
+  push:
+    branches:
+      - master
   workflow_dispatch:
 
 permissions:
