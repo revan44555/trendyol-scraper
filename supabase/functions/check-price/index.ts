@@ -128,8 +128,22 @@ Deno.serve(async (req) => {
       destinationChatId = Deno.env.get("TELEGRAM_CHAT_ID") || null;
     }
 
-    // If a user has not linked Telegram yet, keep the target-alert marker unchanged
-    // so the notification can be delivered after they complete linking.
+    // Do not advance the price snapshot when a notification is due but no verified
+    // destination exists. The next scheduled run retries the same alert after linking.
+    if (decision.notificationType && !destinationChatId) {
+      return json({
+        ok: true,
+        product_id: productId,
+        old_price_tl: oldPrice,
+        new_price_tl: newPrice,
+        target_price_tl: targetPrice,
+        target_met: decision.targetMet,
+        notified: false,
+        notification_skipped: true,
+        notification_type: decision.notificationType,
+      }, 202);
+    }
+
     let notified = false;
     if (decision.notificationType && destinationChatId) {
       if (!botToken) throw new Error("TELEGRAM_BOT_TOKEN is not configured.");
