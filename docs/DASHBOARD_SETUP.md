@@ -115,7 +115,7 @@ Köhnə, istifadəçi sahibinə bağlanmamış (`user_id IS NULL`) məhsullar ü
 
 Hazırkı `check-price` implementasiyası bütün məhsullar üçün bir ümumi `TELEGRAM_CHAT_ID` istifadə edir. Bu, fərdi istifadəçi bildirişləri deyil. Bir neçə Auth istifadəçisi məhsul izləyirsə, bildirişlər eyni Telegram çatına gedə bilər. Çoxistifadəçili istifadəyə keçməzdən əvvəl hər istifadəçi üçün ayrıca, təsdiqlənmiş Telegram chat əlaqəsi və istifadəçi səviyyəli bildiriş parametrləri qurulmalıdır. Bu əlaqə qurulmayıbsa, real istifadəçilərin şəxsi məhsul izləməsi üçün ümumi Telegram botunu aktiv etməyin.
 
-## 8. GitHub Actions secrets və plan
+## 9. GitHub Actions secrets və plan
 
 GitHub repository → **Settings → Secrets and variables → Actions** bölməsində aşağıdakı repository secrets-ləri yaradın:
 
@@ -130,7 +130,7 @@ Workflow `.github/workflows/check-price.yml` hər 3 saatdan bir UTC vaxtı ilə 
 
 Workflow-u GitHub Actions səhifəsindən manual başlatmaq mümkündür. Manual run zamanı `run_price_check` seçimi aktivdirsə, canlı qiymət yoxlaması və uyğun Telegram bildirişləri baş verə bilər.
 
-## 9. GitHub Pages
+## 10. GitHub Pages
 
 Repository **Settings → Pages** bölməsində Pages-in GitHub Actions ilə deploy edildiyini yoxlayın. Mövcud workflow `docs/` qovluğunu yayımlayır; giriş faylı `docs/index.html`-dir.
 
@@ -142,7 +142,7 @@ Dashboard-a Auth hesabı ilə daxil olun. GitHub Pages deploy-u tamamlandıqdan 
 5. Hədəf qiymət daxil edib məhsulu yadda saxlayın.
 6. Məhsulun `tracked_products` cədvəlinə, ilkin qiymət müşahidəsinin `price_history` cədvəlinə yazıldığını yoxlayın.
 
-## 10. Təhlükəsizlik və əməliyyat yoxlamaları
+## 11. Təhlükəsizlik və əməliyyat yoxlamaları
 
 - Çıxış edilmiş (signed-out) istifadəçi məhsul və tarixçə məlumatı görməməlidir.
 - Daxil olmuş istifadəçi yalnız öz `user_id` dəyərinə aid məhsulları görməlidir.
@@ -159,7 +159,7 @@ Dashboard-a Auth hesabı ilə daxil olun. GitHub Pages deploy-u tamamlandıqdan 
 - Məhsulun silinməsi migration-larda qurulan `ON DELETE CASCADE` foreign key vasitəsilə əlaqəli qiymət tarixçəsini də silir. Tarixçəni saxlamaq lazımdırsa, silmə əməliyyatından əvvəl ayrıca arxiv siyasəti qurun.
 - GitHub Actions CI testləri sintaksis, Python testləri və TypeScript yoxlamalarını təsdiqləyir; bu yoxlamalar real Trendyol sorğusunu, deploy edilmiş Edge Function-u və Telegram çatdırılmasını avtomatik sübut etmir.
 
-## 11. Şifrə bərpası (Supabase Auth ayarları)
+## 12. Şifrə bərpası (Supabase Auth ayarları)
 
 Dashboard-dakı "Şifrəni unutdum?" axını kodda düzəldilib, lakin bərpa e-poçtunun gəlməsi Supabase layihəsinin ayarlarından asılıdır. Aşağıdakıları Supabase paneldə yoxlayın:
 
