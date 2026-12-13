@@ -161,12 +161,62 @@ async function fetchProduct(rawUrl: string) {
     ? product.merchantListing : {};
   const winner = listing.winnerVariant && typeof listing.winnerVariant === "object"
     ? listing.winnerVariant : {};
-  const price = winner.price && typeof winner.price === "object" ? winner.price : {};
-  const currentPrice = moneyValue(price.discountedPrice) ?? moneyValue(price.sellingPrice);
-  const currency = String(price.currency || "TRY").toUpperCase();
-  if (currency !== "TRY" && currency !== "TL") {
-    throw new AppError(`Bu məhsulun valyutası ${currency}-dir. Hazırda yalnız Türkiyə mağazasının TRY qiymətləri izlənir.`);
+  const mainPrice = winner.price && typeof winner.price === "object" ? winner.price : {};
+  const mainPriceValue = moneyValue(mainPrice.discountedPrice) ?? moneyValue(mainPrice.sellingPrice);
+  const mainMerchant = listing.merchant && typeof listing.merchant === "object" ? listing.merchant : {};
+  const mainMerchantId = String(mainMerchant.id ?? "").trim();
+  const rawOtherMerchants = Array.isArray(listing.otherMerchants) ? listing.otherMerchants : [];
+  const offerPrice = (offer: Record<string, unknown>) => {
+    const variants = Array.isArray(offer.variants) ? offer.variants : [];
+    const firstVariant = variants.find((item) => item && typeof item === "object") as Record<string, unknown> | undefined;
+    const price = offer.price && typeof offer.price === "object"
+      ? offer.price as Record<string, unknown>
+      : firstVariant?.price && typeof firstVariant.price === "object"
+      ? firstVariant.price as Record<string, unknown>
+      : {};
+    const value = moneyValue(price.discountedPrice) ?? moneyValue(price.sellingPrice);
+    const currency = String(price.currency || "TRY").toUpperCase();
+    return currency === "TRY" || currency === "TL" ? value : null;
+  };
+  const sellerOffers: Array<{
+    merchant_id: string;
+    merchant_name: string;
+    price_tl: number;
+    selected: boolean;
+    url: string;
+  }> = [];
+  if (mainMerchantId && mainPriceValue !== null && mainPriceValue > 0) {
+    sellerOffers.push({
+      merchant_id: mainMerchantId,
+      merchant_name: String(mainMerchant.name || "Trendyol").slice(0, 160),
+      price_tl: mainPriceValue,
+      selected: false,
+      url: "",
+    });
   }
+  for (const rawOffer of rawOtherMerchants) {
+    if (!rawOffer || typeof rawOffer !== "object") continue;
+    const offer = rawOffer as Record<string, unknown>;
+    const merchantId = String(offer.id ?? "").trim();
+    const price = offerPrice(offer);
+    if (!/^\\d{1,20}$/.test(merchantId) || /^0+$/.test(merchantId) || price === null || price <= 0) continue;
+    sellerOffers.push({
+      merchant_id: merchantId,
+      merchant_name: String(offer.name || "Satıcı").trim().slice(0, 160),
+      price_tl: price,
+      selected: false,
+      url: "",
+    });
+  }
+  const requestedMerchantId = new URL(initial.url).searchParams.get("merchantId")?.trim() || mainMerchantId;
+  const selectedOffer = sellerOffers.find((offer) => offer.merchant_id === requestedMerchantId);
+  if (!selectedOffer) {
+    throw new AppError("Seçilmiş satıcı bu məhsul üçün artıq mövcud deyil.", 404);
+  }
+  selectedOffer.selected = true;
+  const currentPrice = selectedOffer.price_tl;
+  const selectedMerchantName = selectedOffer.merchant_name;
+  const currency = "TRY";
   if (currentPrice === null || currentPrice <= 0) {
     throw new AppError("Məhsulun etibarlı cari qiyməti tapılmadı.");
   }
@@ -182,14 +232,25 @@ async function fetchProduct(rawUrl: string) {
     } catch { /* retain the validated final URL */ }
   }
 
+  const canonicalUrl = new URL(canonical);
+  canonicalUrl.searchParams.set("merchantId", requestedMerchantId);
+  for (const offer of sellerOffers) {
+    const offerUrl = new URL(canonical);
+    offerUrl.searchParams.set("merchantId", offer.merchant_id);
+    offer.url = offerUrl.toString();
+  }
+
   return {
     trendyol_product_id: String(product.id),
+    merchant_id: requestedMerchantId,
+    merchant_name: selectedMerchantName,
+    seller_offers: sellerOffers.slice(0, 20),
     title: String(product.name || "Trendyol məhsulu").trim().slice(0, 500),
-    url: canonical,
+    url: canonicalUrl.toString(),
     image_url: image,
     current_price_tl: currentPrice,
-    currency: "TRY",
-    in_stock: Boolean(product.inStock),
+    currency,
+    in_stock: selectedOffer.merchant_id === mainMerchantId ? Boolean(product.inStock) : true,
     product_group_id: product.productGroupId ? String(product.productGroupId) : null,
   };
 }
@@ -320,7 +381,10 @@ Deno.serve(async (req) => {
       const product = await fetchProduct(String(body.url || ""));
       const { data: duplicate, error: duplicateError } = await admin
         .from("tracked_products").select("id")
-        .eq("user_id", userId).eq("trendyol_product_id", product.trendyol_product_id).maybeSingle();
+        .eq("user_id", userId)
+        .eq("trendyol_product_id", product.trendyol_product_id)
+        .eq("merchant_id", product.merchant_id)
+        .maybeSingle();
       if (duplicateError) throw duplicateError;
       if (duplicate) return json({ ok: false, error: "Bu məhsul artıq izləmə siyahınızdadır." }, 409);
 
@@ -329,6 +393,8 @@ Deno.serve(async (req) => {
         id: productId,
         user_id: userId,
         trendyol_product_id: product.trendyol_product_id,
+        merchant_id: product.merchant_id,
+        merchant_name: product.merchant_name,
         title: product.title,
         url: product.url,
         image_url: product.image_url,
