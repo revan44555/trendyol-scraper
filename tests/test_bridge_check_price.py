@@ -54,6 +54,7 @@ def test_log_ref_hides_full_uuid():
     "url",
     [
         "https://ty.gl:8443/a",
+        "http://ty.gl/a",
         "https://user:pass@ty.gl/a",
         "https://www.trendyol.com:8443/x-p-123456",
         "https://user:pass@www.trendyol.com/x-p-123456",
@@ -61,7 +62,7 @@ def test_log_ref_hides_full_uuid():
 )
 def test_resolver_rejects_credentials_and_unusual_ports_before_fetch(url, monkeypatch):
     monkeypatch.setattr(bridge, "_follow_short_link_once", lambda value: pytest.fail("must not fetch"))
-    with pytest.raises(RuntimeError, match="credentials|unusual port"):
+    with pytest.raises(RuntimeError, match="HTTPS|credentials|unusual port"):
         bridge.resolve_product_id(url)
 
 
