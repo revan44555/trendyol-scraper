@@ -32,51 +32,44 @@ def request_json(url: str, *, method: str = "GET", headers=None, body=None):
         raise RuntimeError(f"Network error: {exc.reason}") from None
 
 
-def extract_product_url(url: str) -> str:
-    """Extract the actual product URL from Trendyol's country-selection redirect."""
-    parsed = urllib.parse.urlparse(url)
-    host = (parsed.hostname or "").lower()
-    if parsed.scheme not in ("http", "https") or not host:
-        raise RuntimeError("Product URL must be a valid HTTP(S) URL.")
+def extract_product_id(url: str) -> str:
+    """Extract the numeric Trendyol product ID from a product or country redirect URL."""
+    candidate = url.strip()
 
-    if host != "trendyol.com" and not host.endswith(".trendyol.com"):
-        raise RuntimeError(f"URL did not resolve to Trendyol (host: {host}).")
+    for _ in range(4):
+        parsed = urllib.parse.urlparse(candidate)
+        host = (parsed.hostname or "").lower()
+        if parsed.scheme not in ("http", "https") or not host:
+            raise RuntimeError("Product URL must be a valid HTTP(S) URL.")
+        if host != "trendyol.com" and not host.endswith(".trendyol.com"):
+            raise RuntimeError(f"URL did not resolve to Trendyol (host: {host}).")
 
-    # Trendyol may redirect shared links to /en/select-country?cb=<encoded product path>.
-    if parsed.path.rstrip("/").endswith("/select-country"):
-        params = urllib.parse.parse_qs(parsed.query)
-        cb_values = params.get("cb") or params.get("url") or []
-        if not cb_values:
-            raise RuntimeError("Trendyol country-selection page has no cb product URL.")
-        candidate = cb_values[0].strip()
-        # parse_qs already URL-decodes once; decode additional encoded layers if present.
-        for _ in range(2):
-            decoded = urllib.parse.unquote(candidate)
-            if decoded == candidate:
-                break
+        if parsed.path.rstrip("/").endswith("/select-country"):
+            params = urllib.parse.parse_qs(parsed.query)
+            nested = params.get("cb") or params.get("url") or []
+            if not nested:
+                raise RuntimeError("Trendyol country-selection page has no cb product URL.")
+            candidate = nested[0].strip()
+            continue
+
+        match = __import__("re").search(r"-p-(\\d+)(?:/|$)", parsed.path)
+        if match:
+            product_id = match.group(1)
+            print(f"Extracted Trendyol product ID: {product_id}")
+            return product_id
+
+        # Some redirect parameters contain an encoded product URL rather than a path.
+        decoded = urllib.parse.unquote(candidate)
+        if decoded != candidate:
             candidate = decoded
-        if candidate.startswith("//"):
-            candidate = "https:" + candidate
-        elif candidate.startswith("/"):
-            candidate = "https://www.trendyol.com" + candidate
-        candidate_parts = urllib.parse.urlparse(candidate)
-        candidate_host = (candidate_parts.hostname or "").lower()
-        if candidate_parts.scheme not in ("http", "https") or not (
-            candidate_host == "trendyol.com" or candidate_host.endswith(".trendyol.com")
-        ):
-            raise RuntimeError("The cb parameter does not contain a valid Trendyol product URL.")
-        if "/p-" not in candidate_parts.path:
-            raise RuntimeError("The extracted Trendyol URL does not look like a product page.")
-        print(f"Extracted product path from country redirect: {candidate_parts.path}")
-        return candidate
+            continue
+        raise RuntimeError(f"Could not find a Trendyol product ID in path: {parsed.path}")
 
-    if "/p-" not in parsed.path:
-        raise RuntimeError(f"Resolved Trendyol URL is not a product page: {parsed.path}")
-    return url
+    raise RuntimeError("Too many nested Trendyol country-selection redirects.")
 
 
-def resolve_product_url(url: str) -> str:
-    """Expand ty.gl short links and normalize Trendyol country-selection redirects."""
+def resolve_product_id(url: str) -> str:
+    """Expand ty.gl short links, then return the numeric Trendyol product ID."""
     parsed = urllib.parse.urlparse(url)
     host = (parsed.hostname or "").lower()
     if parsed.scheme not in ("http", "https") or not host:
@@ -95,9 +88,9 @@ def resolve_product_url(url: str) -> str:
             raise RuntimeError(f"Could not expand Trendyol short link (HTTP {exc.code}).") from None
         except urllib.error.URLError as exc:
             raise RuntimeError(f"Could not expand Trendyol short link: {exc.reason}") from None
-        return extract_product_url(final_url)
+        return extract_product_id(final_url)
 
-    return extract_product_url(url)
+    return extract_product_id(url)
 
 
 def main() -> int:
@@ -138,8 +131,8 @@ def main() -> int:
             continue
 
         try:
-            resolved_url = resolve_product_url(product_url)
-            details = product_details(product=resolved_url, country="TR")
+            product_id_from_url = resolve_product_id(product_url)
+            details = product_details(product=product_id_from_url, country="TR")
             price_info = details.get("price") if isinstance(details, dict) else None
             if not isinstance(price_info, dict):
                 raise RuntimeError("Scraper response has no price object.")
