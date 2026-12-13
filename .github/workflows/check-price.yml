@@ -30,6 +30,12 @@ on:
       - "tests/**"
       - "*.py"
   workflow_dispatch:
+    inputs:
+      run_price_check:
+        description: "Run the live scraper and send any qualifying Telegram alerts"
+        required: false
+        type: boolean
+        default: false
 
 concurrency:
   group: trendyol-price-check
@@ -64,7 +70,7 @@ jobs:
         run: python -m pytest -q
 
   check-prices:
-    if: github.event_name == 'schedule' || github.event_name == 'workflow_dispatch'
+    if: github.event_name == 'schedule' || (github.event_name == 'workflow_dispatch' && inputs.run_price_check == true)
     runs-on: ubuntu-latest
     timeout-minutes: 15
     permissions:
@@ -112,7 +118,10 @@ jobs:
         uses: actions/upload-pages-artifact@v3
         with:
           path: docs
+          name: github-pages-${{ github.run_id }}-${{ github.run_attempt }}
 
       - name: Deploy to GitHub Pages
         id: deployment
         uses: actions/deploy-pages@v4
+        with:
+          artifact_name: github-pages-${{ github.run_id }}-${{ github.run_attempt }}
