@@ -107,7 +107,7 @@ Webhook-u yoxlamaq üçün Telegram Bot API `getWebhookInfo` metodundan istifad�
 
 `check-price` artıq `tracked_products.user_id` vasitəsilə sahibin təsdiqlənmiş Telegram chat ID-sini tapır. İstifadəçi Telegram-ı bağlamayıbsa və həmin məhsul üçün bildiriş yaranıbsa, qiymət snapshot-u irəli çəkilmir; növbəti scheduler run eyni bildirişi yenidən yoxlayır. Beləliklə, bildiriş linkləmədən əvvəl yaranıbsa itmir. Sahibə bağlı məhsullar üçün qlobal `TELEGRAM_CHAT_ID` fallback kimi istifadə edilmir; bu dəyişən yalnız köhnə, `user_id`-si olmayan sətirlər üçündür.
 
-Telegram hesabını başqa dashboard istifadəçisinə bağlamaq olmaz: chat ID unikal saxlanılır. Hazırkı UI əlaqəni yaratmağı dəstəkləyir; əlaqəni ayırmaq və başqa hesaba transfer etmək üçün ayrıca, autentifikasiyalı unlink axını hələ əlavə edilməyib.
+Telegram hesabını başqa dashboard istifadəçisinə bağlamaq olmaz: chat ID unikal saxlanılır. Dashboard-da **Telegram ayır** əməliyyatı yalnız daxil olmuş istifadəçinin öz əlaqəsini silir. Başqa hesaba keçirmək üçün əvvəlki hesab sahibi əlaqəni ayırmalı, sonra yeni hesabdan yenidən təsdiq linki yaradılmalıdır.
 
 ## 8. Legacy Telegram konfiqurasiyası
 
