@@ -3,6 +3,7 @@ import { AppError } from "./errors.ts";
 import { isShortLinkHost, isTrendyolHost, validateProductUrl } from "./product_url.ts";
 
 const ALLOWED_ORIGIN = "https://revan44555.github.io";
+const MAX_TARGET_PRICE_TL = 10_000_000;
 const corsHeaders = {
   "Access-Control-Allow-Origin": ALLOWED_ORIGIN,
   "Access-Control-Allow-Headers": "authorization, x-client-info, apikey, content-type",
@@ -230,8 +231,8 @@ Deno.serve(async (req) => {
     if (action === "create") {
       const targetPrice = Number(body.target_price_tl);
       const rate = Number(body.tl_to_azn_rate ?? 0.05);
-      if (!Number.isFinite(targetPrice) || targetPrice <= 0) {
-        return json({ ok: false, error: "Hədəf qiymət sıfırdan böyük olmalıdır." }, 400);
+      if (!Number.isFinite(targetPrice) || targetPrice <= 0 || targetPrice > MAX_TARGET_PRICE_TL) {
+        return json({ ok: false, error: "Hədəf qiymət 0 ilə 10000000 TL arasında olmalıdır." }, 400);
       }
       if (!Number.isFinite(rate) || rate <= 0 || rate > 10) {
         return json({ ok: false, error: "TL/AZN məzənnəsi etibarlı deyil." }, 400);
@@ -258,7 +259,14 @@ Deno.serve(async (req) => {
         last_notified_price_tl: null,
         updated_at: new Date().toISOString(),
       });
-      if (insertError) throw insertError;
+      if (insertError) {
+        // The pre-insert duplicate lookup is advisory; concurrent requests can
+        // still race against the unique index. Convert that race into a conflict.
+        if (insertError.code === "23505") {
+          return json({ ok: false, error: "Bu məhsul artıq izləmə siyahınızdadır." }, 409);
+        }
+        throw insertError;
+      }
 
       const { error: historyError } = await admin.from("price_history").insert({
         product_id: productId,
@@ -278,8 +286,8 @@ Deno.serve(async (req) => {
 
     if (action === "update") {
       const targetPrice = Number(body.target_price_tl);
-      if (!Number.isFinite(targetPrice) || targetPrice <= 0) {
-        return json({ ok: false, error: "Hədəf qiymət sıfırdan böyük olmalıdır." }, 400);
+      if (!Number.isFinite(targetPrice) || targetPrice <= 0 || targetPrice > MAX_TARGET_PRICE_TL) {
+        return json({ ok: false, error: "Hədəf qiymət 0 ilə 10000000 TL arasında olmalıdır." }, 400);
       }
       const { data, error } = await admin.from("tracked_products")
         .select("id,target_price_tl,last_notified_price_tl")
