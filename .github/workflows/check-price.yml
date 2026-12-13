@@ -45,7 +45,6 @@ concurrency:
 
 jobs:
   test:
-    if: github.event_name == 'push' || github.event_name == 'pull_request' || github.event_name == 'workflow_dispatch'
     runs-on: ubuntu-latest
     timeout-minutes: 10
     permissions:
@@ -72,6 +71,7 @@ jobs:
         run: python -m pytest -q
 
   check-prices:
+    needs: test
     if: github.event_name == 'schedule' || (github.event_name == 'workflow_dispatch' && inputs.run_price_check == true)
     runs-on: ubuntu-latest
     timeout-minutes: 15
@@ -99,6 +99,7 @@ jobs:
         run: python bridge_check_price.py
 
   deploy-pages:
+    needs: test
     if: github.event_name == 'push' || github.event_name == 'workflow_dispatch'
     runs-on: ubuntu-latest
     timeout-minutes: 15
