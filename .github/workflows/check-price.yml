@@ -37,7 +37,7 @@ on:
         description: "Run the live scraper and send any qualifying Telegram alerts"
         required: false
         type: boolean
-        default: false
+        default: true
 
 concurrency:
   group: trendyol-price-check
