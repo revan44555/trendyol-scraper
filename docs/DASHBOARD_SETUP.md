@@ -70,7 +70,32 @@ https://revan44555.github.io/trendyol-scraper/
 
 Sign in using the account created in step 1. If the page says the Supabase connection is not configured, the two frontend placeholders were not replaced or the new Pages deployment has not completed.
 
-## 6. Verify isolation and existing automation
+
+## 7. Product management deployment
+
+This iteration adds authenticated product preview, create, target-price update, and delete operations.
+
+1. In Supabase **SQL Editor**, execute the complete migration:
+   `supabase/migrations/202612130003_product_management.sql`.
+   It adds only `tracked_products.image_url` and an owner/update-time index. It does not delete or rewrite existing rows.
+2. Deploy the new Edge Function `manage-products` from `supabase/functions/manage-products/index.ts` using the Supabase Dashboard or Supabase CLI.
+   - Function name: `manage-products`
+   - Keep JWT verification enabled.
+   - The function uses the project's built-in `SUPABASE_URL` and `SUPABASE_SERVICE_ROLE_KEY` server environment variables.
+   - Never add the service-role key to GitHub Pages or browser JavaScript.
+3. Wait for the GitHub Pages deployment triggered by the merge to complete.
+4. Sign in to the dashboard, open **Məhsullarım**, paste a full HTTPS Trendyol product URL, choose **Məhsulu tanı**, review the name/image/current TRY price, enter a target price, and save.
+5. Verify that the product appears in `tracked_products` with your Auth user ID and that one initial row exists in `price_history`.
+
+The Edge Function accepts only Trendyol product URLs on supported Trendyol domains, checks the signed-in user, and scopes updates/deletes to that user's rows. The browser continues to have read-only table permissions; product writes are performed server-side.
+
+Current product-preview scope:
+- The initial release reads the default/winning offer shown on the Turkish Trendyol product page.
+- It records TRY prices. It does not yet let the user select size/color variants or a different seller offer.
+- The dashboard's AZN display uses the explicitly shown approximate default rate of 0.05 AZN per TRY; it is not a live exchange-rate feed.
+- Deleting a tracked product also deletes its history only if the deployed foreign key has the configured `ON DELETE CASCADE` behavior. Confirm this before using delete on records whose history must be retained.
+
+## 8. Verify isolation and existing automation
 
 In a private/incognito browser window:
 - signed out: dashboard must show the login screen;
