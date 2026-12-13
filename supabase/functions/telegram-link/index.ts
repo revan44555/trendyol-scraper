@@ -68,21 +68,24 @@ Deno.serve(async (req) => {
       auth: { persistSession: false, autoRefreshToken: false },
     });
     const tokenHash = await sha256(challenge);
-    const { data: pending, error: lookupError } = await admin
+    // Consume the challenge atomically before linking. Concurrent/replayed webhook
+    // deliveries cannot redeem the same one-time token twice.
+    const { data: consumed, error: consumeError } = await admin
       .from("telegram_link_tokens")
-      .select("user_id,expires_at")
+      .delete()
       .eq("token_hash", tokenHash)
       .gt("expires_at", new Date().toISOString())
+      .select("user_id")
       .maybeSingle();
-    if (lookupError) throw lookupError;
-    if (!pending) {
+    if (consumeError) throw consumeError;
+    if (!consumed) {
       await reply(botToken, String(chat.id), "Bağlantı kodu etibarsızdır və ya vaxtı bitib. Dashboard-dan yeni kod yaradın.");
       return json({ ok: true, linked: false });
     }
 
     const chatId = String(chat.id);
     const { error: linkError } = await admin.from("telegram_chat_links").upsert({
-      user_id: pending.user_id,
+      user_id: consumed.user_id,
       chat_id: chatId,
       telegram_username: typeof message.from?.username === "string" ? message.from.username.slice(0, 64) : null,
       first_name: typeof message.from?.first_name === "string" ? message.from.first_name.slice(0, 128) : null,
@@ -98,7 +101,6 @@ Deno.serve(async (req) => {
       throw linkError;
     }
 
-    await admin.from("telegram_link_tokens").delete().eq("user_id", pending.user_id);
     await reply(botToken, chatId, "Telegram hesabınız qiymət izləyicisinə uğurla bağlandı. Qiymət bildirişləri bu şəxsi çata göndəriləcək.");
     return json({ ok: true, linked: true });
   } catch (error) {
