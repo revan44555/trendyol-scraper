@@ -13,7 +13,7 @@ import threading
 import time
 from urllib.parse import urlencode
 
-from bottle import hook, request, response, route
+from bottle import HTTPResponse, hook, request, response, route
 
 import config
 from schema_fields import load_query
@@ -74,11 +74,11 @@ def protect_api():
     )
     if error:
         status, headers, payload = error
-        response.status = status
-        response.content_type = "application/json"
-        for name, value in headers.items():
-            response.set_header(name, value)
-        response.body = json.dumps(payload, ensure_ascii=False)
+        raise HTTPResponse(
+            body=json.dumps(payload, ensure_ascii=False),
+            status=status,
+            headers={"Content-Type": "application/json", **headers},
+        )
 
 
 def json_response(data, status=200):
