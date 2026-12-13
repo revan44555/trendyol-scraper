@@ -213,7 +213,8 @@ def test_fetch_tracked_products_uses_keyset_and_exact_count(monkeypatch):
 
     assert [product["id"] for product in products] == ["a", "b", "c", "d", "e"]
     assert [r[1]["Range"] for r in requests] == ["0-1", "0-1", "0-1"]
-    assert all(r[1]["Prefer"] == "count=exact" for r in requests)
+    assert requests[0][1]["Prefer"] == "count=exact"
+    assert all("Prefer" not in r[1] for r in requests[1:])
     assert "id=gt.b" in requests[1][0]
     assert "id=gt.d" in requests[2][0]
     assert all(r[2] is True for r in requests)
