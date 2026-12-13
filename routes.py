@@ -69,9 +69,10 @@ def _get_redis_client():
         return _redis_client
 
 
-def _redis_rate_limit(client, remote_addr, limit, window, now=None):
-    """Apply a shared sliding-window limit using one atomic Redis Lua script."""
-    timestamp_ms = int((time.time() if now is None else now) * 1000)
+def _redis_rate_limit(client, remote_addr, limit, window):
+    """Apply a shared sliding-window limit using wall-clock epoch time."""
+    # Unlike time.monotonic(), epoch time is comparable across API instances.
+    timestamp_ms = int(time.time() * 1000)
     client_hash = hashlib.sha256((remote_addr or "unknown").encode("utf-8")).hexdigest()
     key = f"trendyol-scraper:rate-limit:{client_hash}"
     allowed, retry_after = client.eval(
@@ -102,7 +103,7 @@ def _request_guard(path, remote_addr, authorization, now=None):
     if config.RATE_LIMIT_REDIS_URL:
         try:
             shared_error = _redis_rate_limit(
-                _get_redis_client(), client, limit, window, now=now
+                _get_redis_client(), client, limit, window
             )
         except Exception:
             # Do not silently fall back to a per-process limiter: that would make
