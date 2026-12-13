@@ -1,25 +1,17 @@
-"""Shared marshmallow request fields + schema helpers for scraper routes.
+"""Marshmallow request fields and schema helpers used by the Trendyol API.
 
-Site packages (alibaba/schemas.py, …) compose their route schemas from these
-so every /<site>/* API validates the same way:
+The Trendyol route schemas compose these reusable validators:
 
-  * whitespace-stripped strings, empty == missing
+  * whitespace-stripped strings, with empty values treated as missing
   * booleans as true/false | 1/0 | yes/no flags
-  * ONE param per input — a `RefField` subclass accepts a bare id OR a full
-    site link and hands the raw string to a site-specific `resolver`
-    (tripadvisor QueryOrIdField convention; never a sibling `url`/`id` pair)
-  * choice params are case-insensitive and may map to upstream tokens
-  * comma lists are trimmed/deduped, optionally validated + mapped
-  * ISO codes (country / currency / language) are upper/lower-cased and
-    validated against the real code lists
-  * unknown query params are rejected (BaseSchema) so typos surface as 400s
+  * reference fields accepting a bare identifier or a full Trendyol URL
+  * case-insensitive choices that may map to upstream request tokens
+  * comma-separated lists with optional validation and mapping
+  * ISO country, currency, and language code validation
+  * rejection of unknown query parameters so typos return HTTP 400
 
-Ported from rapidapi/utils/{fields,handlers}.py (the gateway's field
-library) where the idea was worth keeping: the ISO-3166 country list,
-comma-separated values with `allowed` + `value_map`, mapped choices,
-`SiteSlugField` (bare slug or site URL -> slug), https-only URL with a
-required domain, YYYY-MM / YYYY-MM-DD dates with today/future/past bounds,
-limit/offset pagination fields.
+The helpers also provide bounded dates, numeric values, URL validation,
+and pagination fields.
 
 `load_query(SchemaCls, query_dict)` -> (data, None) | (None, 400 body).
 """
@@ -42,7 +34,7 @@ __all__ = [
 _TRUE = {"true", "1", "yes", "y", "on"}
 _FALSE = {"false", "0", "no", "n", "off", ""}
 
-# ISO 3166-1 alpha-2 (same list the rapidapi gateway validates against).
+# ISO 3166-1 alpha-2 country codes.
 COUNTRY_CODES = frozenset("""
 AF AX AL DZ AS AD AO AI AQ AG AR AM AW AU AT AZ BS BH BD BB BY BE BZ BJ BM BT BO BQ BA BW BV BR IO VG BN BG BF BI
 CV KH CM CA KY CF TD CL CN CX CC CO KM CK CR HR CU CW CY CZ CD DK DJ DM DO EC EG SV GQ ER EE SZ ET FK FO FJ FI FR GF
@@ -230,7 +222,7 @@ class Quantity(PositiveInt):
 class ChoiceField(StrippedString):
     """Case-insensitive choice. `choices` is a list of public values, OR a
     dict {public value: upstream token} in which case the mapped token is
-    returned (rapidapi MappedField). Optional by default."""
+    returned. Optional by default."""
 
     def __init__(self, choices, **kwargs):
         kwargs.setdefault("required", False)
@@ -253,7 +245,7 @@ class ChoiceField(StrippedString):
 class CommaListField(fields.Field):
     """'a, b,A' -> ['A', 'B'] (trimmed, deduped; upper-cased by default).
     `allowed` restricts values (case-insensitive) and `value_map` maps each
-    accepted value to an upstream token (rapidapi CommaSeparatedField)."""
+    accepted value to an upstream token."""
 
     def __init__(self, allowed=None, value_map=None, upper=True, max_items=10, **kwargs):
         kwargs.setdefault("load_default", None)
@@ -375,7 +367,7 @@ def normalize_site_slug(value, site_domain, marker):
     """Bare slug ('acme') or a full URL of `site_domain` on any TLD
     ('https://uk.trustpilot.com/review/acme?x') -> 'acme' (the path segment
     after `marker`). Raises ValueError for another site's URL or an empty
-    slug. (Port of rapidapi/utils/fields.normalize_site_slug.)"""
+    slug."""
     value = (value or "").strip()
     if value.startswith(("http://", "https://", "//")):
         url = value if not value.startswith("//") else "https:" + value
