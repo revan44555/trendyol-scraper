@@ -1,11 +1,9 @@
-"""The 14 Trendyol endpoints. Every path is served with and without the
-`/trendyol` prefix, so code generated against the hosted API on RapidAPI
-(paths like /products/details) runs unchanged against this server.
+"""The 14 Trendyol endpoints, served with and without the /trendyol prefix.
 
 Each request is validated by its schema in trendyol/schemas.py (unknown or
-bad params -> 400 naming the field), then answered by trendyol/api.py.
-Paged endpoints return the flat shape: count / per_page / current_page /
-total_pages / next / previous, then the results.
+invalid parameters return HTTP 400), then answered by trendyol/api.py.
+Paged endpoints return count / per_page / current_page / total_pages /
+next / previous alongside the results.
 """
 import json
 from urllib.parse import urlencode

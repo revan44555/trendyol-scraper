@@ -1,42 +1,39 @@
-# Dashboard setup (Supabase Auth)
+# Dashboard və Supabase quraşdırılması
 
-This branch adds a read-only, authenticated dashboard. It does not change the price-check worker or Telegram notification flow.
+Bu sənəd hazırkı GitHub Pages dashboard-unu, Supabase Auth girişini, məhsul idarəsini və mövcud qiymət yoxlama/Telegram avtomatlaşdırmasını təsvir edir.
 
-## 1. Create the dashboard user
+Aktiv dashboard:
+https://revan44555.github.io/trendyol-scraper/
 
-In Supabase Dashboard, open **Authentication → Users → Add user** and create the account. Keep the password private. Copy the new user's UUID (the id field).
+## 1. Supabase Auth istifadəçisi
 
-## 2. Apply the database migration
+Supabase Dashboard-da **Authentication → Users** bölməsinə keçin və **Add user** ilə hesab yaradın. Parolu təhlükəsiz saxlayın. İstifadəçinin UUID-si məhsul sətirlərinin sahibini müəyyənləşdirmək üçün istifadə olunur.
 
-For the existing project where price_history was created manually with recorded_at, open **SQL Editor** and execute the complete contents of:
+## 2. SQL migration-ları
 
-supabase/migrations/202612130002_secure_dashboard_read_access.sql
+SQL Editor-də migration fayllarını layihənin mövcud vəziyyətinə uyğun tətbiq edin:
 
-The migration:
-- adds nullable tracked_products.user_id;
-- normalizes the history timestamp to recorded_at;
-- adds missing history constraints/indexes without deleting rows;
-- enables owner-scoped SELECT policies for authenticated users;
-- grants the browser role read-only access;
-- leaves service_role access intact for the existing scheduled worker.
+- `202612130001_price_history.sql` — yeni quraşdırmada qiymət tarixçəsi cədvəlini və indeksini yaradır. Əgər cədvəl artıq mövcuddursa, onu silməyin və yenidən yaratmayın.
+- `202612130002_secure_dashboard_read_access.sql` — `user_id`, tarixçə foreign key/RLS siyasətləri və authenticated oxu icazələrini qurur.
+- `202612130003_product_management.sql` — `image_url` və `trendyol_product_id` sütunlarını, məhsul sahibinə görə indeksləri və eyni Trendyol məhsulunun eyni istifadəçi tərəfindən təkrar izlənməsini önləyən unique index-i əlavə edir.
 
-Do not drop or recreate either table. Do not create a public/anon SELECT policy.
+Hər faylın tam məzmununu SQL Editor-ə ayrıca köçürüb icra edin və nəticənin uğurlu olduğunu yoxlayın. Bu migration-lar mövcud məhsul və qiymət tarixçəsi sətirlərini silmək üçün nəzərdə tutulmayıb.
 
-For a brand-new database, apply migration 001 first, then 002. For the already-running database described in the project audit, apply migration 002 only.
+**Əvvəlki əl ilə yaradılmış tarixçə cədvəli:** `price_history` artıq yaradılıbsa, migration 001-i kor-koranə təkrar qurmaq əvəzinə mövcud sxemi yoxlayın. Migration 002 tarixçə vaxt sütununu `recorded_at` adına uyğunlaşdırır və tələb olunan foreign key/RLS quruluşunu təmin edir. Mövcud məlumatları saxlamadan cədvəli drop/recreate etməyin.
 
-## 3. Assign existing products to the account
+## 3. Mövcud məhsulları istifadəçiyə bağlamaq
 
-For a single-owner installation, replace the UUID below with the UUID copied in step 1 and execute:
+Əgər `tracked_products.user_id` sütununda hələ sahib təyin edilməmiş köhnə məhsullar varsa və bütün bu məhsullar bir hesaba aiddirsə, SQL Editor-də həmin Auth istifadəçisinin UUID-si ilə aşağıdakı əməliyyatı icra edin:
 
 ```sql
 update public.tracked_products
-set user_id = 'PASTE_AUTH_USER_UUID_HERE'::uuid
+set user_id = 'AUTH_USER_UUID'::uuid
 where user_id is null;
 ```
 
-This does not alter product prices, URLs, history, or Telegram settings. It only assigns currently unowned rows to the account. If products belong to different people, do not run this bulk update; assign rows individually.
+Bu əməliyyat yalnız sahiblik sütununu doldurur. Məhsullar fərqli istifadəçilərə aiddirsə, toplu əməliyyat etməyin; sətirləri ayrıca təyin edin.
 
-Verify the result without exposing product details:
+Yoxlama:
 
 ```sql
 select
@@ -45,63 +42,79 @@ select
 from public.tracked_products;
 ```
 
-## 4. Configure the browser's public Supabase credentials
+## 4. Dashboard-un public Supabase konfiqurasiyası
 
-Open **Project Settings → API** in Supabase and copy:
-- Project URL
-- Publishable key (or legacy anon/public key)
-
-In docs/index.html, replace these two placeholders near the top of the script:
+Supabase **Project Settings → API** bölməsindən Project URL və publishable key (və ya legacy anon/public key) götürün. Aktiv dashboard faylı `docs/index.html` daxilindəki aşağıdakı sabitlərə uyğun olmalıdır:
 
 ```js
 const SUPABASE_URL = "YOUR_SUPABASE_PROJECT_URL";
 const SUPABASE_ANON_KEY = "YOUR_SUPABASE_PUBLISHABLE_OR_ANON_KEY";
 ```
 
-Only the Project URL and publishable/anon key belong in the browser. Never use service_role, a secret key, database password, or Telegram bot token in docs/index.html.
+Bu iki dəyər brauzerdə istifadə üçün nəzərdə tutulub. **Service-role key, secret key, database password və Telegram tokenini HTML/JavaScript-ə yerləşdirməyin.**
 
-## 5. Deploy the dashboard
+## 5. `manage-products` Edge Function
 
-Merge this branch into master. The existing GitHub Actions workflow deploys the docs/ directory to GitHub Pages on a push to master.
+Supabase-ə `supabase/functions/manage-products/index.ts` faylındakı kodu `manage-products` adı ilə deploy edin.
 
-Open:
+- JWT verification aktiv saxlanmalıdır.
+- Function Supabase server mühitindəki `SUPABASE_URL` və `SUPABASE_SERVICE_ROLE_KEY` dəyərlərindən istifadə edir.
+- Bu açarları browser-ə və ya GitHub Pages-ə köçürməyin.
 
-https://revan44555.github.io/trendyol-scraper/
+Function aşağıdakı autentifikasiyalı əməliyyatları təmin edir:
+- Trendyol məhsul linkinin preview edilməsi;
+- məhsulun istifadəçinin izləmə siyahısına əlavə edilməsi;
+- hədəf qiymətin yenilənməsi;
+- məhsulun silinməsi.
 
-Sign in using the account created in step 1. If the page says the Supabase connection is not configured, the two frontend placeholders were not replaced or the new Pages deployment has not completed.
+Məhsul yaratdıqda ilk qiymət müşahidəsi `price_history` cədvəlinə yazılır. Məhsul preview-u hazırda Türkiyə Trendyol səhifəsində göstərilən əsas/winning offer qiymətini oxuyur; ölçü/rəng variantı və alternativ satıcı seçimi təqdim etmir.
 
+## 6. `check-price` və Telegram secrets
 
-## 7. Product management deployment
+Mövcud `check-price` Edge Function-u saxlayın və Supabase Function secrets bölməsində bunların mövcudluğunu yoxlayın:
 
-This iteration adds authenticated product preview, create, target-price update, and delete operations.
+- `SUPABASE_URL`
+- `SUPABASE_SERVICE_ROLE_KEY`
+- `TELEGRAM_BOT_TOKEN`
+- `TELEGRAM_CHAT_ID`
 
-1. In Supabase **SQL Editor**, execute the complete migration:
-   `supabase/migrations/202612130003_product_management.sql`.
-   It adds only `tracked_products.image_url` and an owner/update-time index. It does not delete or rewrite existing rows.
-2. Deploy the new Edge Function `manage-products` from `supabase/functions/manage-products/index.ts` using the Supabase Dashboard or Supabase CLI.
-   - Function name: `manage-products`
-   - Keep JWT verification enabled.
-   - The function uses the project's built-in `SUPABASE_URL` and `SUPABASE_SERVICE_ROLE_KEY` server environment variables.
-   - Never add the service-role key to GitHub Pages or browser JavaScript.
-3. Wait for the GitHub Pages deployment triggered by the merge to complete.
-4. Sign in to the dashboard, open **Məhsullarım**, paste a full HTTPS Trendyol product URL, choose **Məhsulu tanı**, review the name/image/current TRY price, enter a target price, and save.
-5. Verify that the product appears in `tracked_products` with your Auth user ID and that one initial row exists in `price_history`.
+Bu function qiymət müşahidəsini tarixçəyə yazır, qiymət dəyişikliyi/hədəf şərtini yoxlayır və uyğun bildirişi Telegram-a göndərir. Telegram mesajı uğurla qəbul edilmədən məhsulun cari qiyməti yenilənmir; DB yenilənməsi uğursuz olarsa təkrar bildiriş ehtimalı mövcuddur.
 
-The Edge Function accepts only Trendyol product URLs on supported Trendyol domains, checks the signed-in user, and scopes updates/deletes to that user's rows. The browser continues to have read-only table permissions; product writes are performed server-side.
+## 7. GitHub Actions secrets və plan
 
-Current product-preview scope:
-- The initial release reads the default/winning offer shown on the Turkish Trendyol product page.
-- It records TRY prices. It does not yet let the user select size/color variants or a different seller offer.
-- The dashboard's AZN display uses the explicitly shown approximate default rate of 0.05 AZN per TRY; it is not a live exchange-rate feed.
-- Deleting a tracked product also deletes its history only if the deployed foreign key has the configured `ON DELETE CASCADE` behavior. Confirm this before using delete on records whose history must be retained.
+GitHub repository → **Settings → Secrets and variables → Actions** bölməsində aşağıdakı repository secrets-ləri yaradın:
 
-## 8. Verify isolation and existing automation
+- `SUPABASE_URL`
+- `SUPABASE_SERVICE_ROLE_KEY`
 
-In a private/incognito browser window:
-- signed out: dashboard must show the login screen;
-- signed in as the owner: only rows with that user's user_id should appear;
-- the dashboard can read but cannot insert/update/delete product or history rows;
-- the scheduled GitHub Action must continue to run with its existing SUPABASE_SERVICE_ROLE_KEY;
-- Telegram alerts must continue through the existing check-price Edge Function.
+Workflow `.github/workflows/check-price.yml` hər 3 saatdan bir UTC vaxtı ilə saatın 17-ci dəqiqəsində işləyir. Qiymət yoxlama addımı Python scraper-i işə salır, nəticələri `bridge_check_price.py` vasitəsilə Supabase-ə ötürür. Telegram bildirişini mövcud `check-price` Edge Function göndərir.
 
-The dashboard is intentionally read-only in this iteration. Product creation, target-price edits, and deletion should be added later through authenticated, validated server-side operations—not by granting unrestricted browser writes.
+Workflow-u GitHub Actions səhifəsindən manual başlatmaq mümkündür. Manual run zamanı `run_price_check` seçimi aktivdirsə, canlı qiymət yoxlaması və uyğun Telegram bildirişləri baş verə bilər.
+
+## 8. GitHub Pages
+
+Repository **Settings → Pages** bölməsində Pages-in GitHub Actions ilə deploy edildiyini yoxlayın. Mövcud workflow `docs/` qovluğunu yayımlayır; giriş faylı `docs/index.html`-dir.
+
+Dashboard-a Auth hesabı ilə daxil olun. GitHub Pages deploy-u tamamlandıqdan sonra:
+1. Giriş ekranının göründüyünü yoxlayın.
+2. Hesabla daxil olun.
+3. **Məhsullarım** bölməsində HTTPS Trendyol məhsul linki əlavə edin.
+4. **Məhsulu tanı** preview nəticəsini yoxlayın.
+5. Hədəf qiymət daxil edib məhsulu yadda saxlayın.
+6. Məhsulun `tracked_products` cədvəlinə, ilkin qiymət müşahidəsinin `price_history` cədvəlinə yazıldığını yoxlayın.
+
+## 9. Təhlükəsizlik və əməliyyat yoxlamaları
+
+- Çıxış edilmiş (signed-out) istifadəçi məhsul və tarixçə məlumatı görməməlidir.
+- Daxil olmuş istifadəçi yalnız öz `user_id` dəyərinə aid məhsulları görməlidir.
+- Brauzer birbaşa cədvəl insert/update/delete edə bilməməlidir; yazma əməliyyatları Edge Function üzərindən aparılır.
+- Başqa istifadəçiyə aid məhsulun ID-si ilə update/delete cəhdi uğursuz olmalıdır.
+- GitHub Actions qiymət yoxlaması üçün mövcud secrets-lərdən istifadə etməlidir.
+- Telegram bot tokeni və Supabase service-role secret heç vaxt repository fayllarında olmamalıdır.
+
+## Qeydlər
+
+- Qiymətlər TRY ilə saxlanılır.
+- Dashboard AZN qarşılığını məhsulda saxlanan `tl_to_azn_rate` dəyəri ilə hesablayır. Yeni məhsul əlavə etmə ekranının ilkin dəyəri təxmini 0.05 AZN/TRY-dir; bu canlı valyuta məzənnəsi deyil.
+- Məhsulun silinməsi migration-larda qurulan `ON DELETE CASCADE` foreign key vasitəsilə əlaqəli qiymət tarixçəsini də silir. Tarixçəni saxlamaq lazımdırsa, silmə əməliyyatından əvvəl ayrıca arxiv siyasəti qurun.
+- GitHub Actions CI testləri sintaksis, Python testləri və TypeScript yoxlamalarını təsdiqləyir; bu yoxlamalar real Trendyol sorğusunu, deploy edilmiş Edge Function-u və Telegram çatdırılmasını avtomatik sübut etmir.

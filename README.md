@@ -1,153 +1,153 @@
-# 🛍️ Trendyol Scraper
+# Trendyol Scraper və Qiymət İzləyicisi
 
-Trendyol Scraper is a **free and open-source** scraper that gets you **unlimited** detailed Trendyol data for free.
+Trendyol məhsul məlumatlarını əldə etmək və seçilmiş məhsulların qiymətini izləmək üçün Python əsaslı scraper və Supabase/GitHub Actions üzərində qurulmuş avtomatlaşdırma.
 
-## ✨ What Can I Get?
+Bu repozitoriyada iki əlaqəli hissə var:
 
-- 🛍️ **Full details on any Trendyol product** — price, stock, sizes, 30+ specs & every seller's offer
-- 🔍 **Search & browse 1,100+ categories** — filter by brand, price and sort, with every filter facet
-- ⭐ **Every review & buyer question** — photos, sizes & fit, rating breakdown, AI summary & seller answers
-- 🏆 **4,000+ best-seller lists & full store profiles** — top 100 per category, store scores, followers & reviews
+1. **Scraper API** — Trendyol məhsulları, axtarış nəticələri, rəylər, suallar, variantlar, mağazalar, kateqoriyalar və reytinqlər üçün 14 HTTP endpoint.
+2. **Qiymət izləyicisi** — izlənən məhsulların qiymətini periodik yoxlayır, tarixçəni Supabase-də saxlayır və şərtlər ödənəndə Telegram bildirişi göndərir. GitHub Pages dashboard-u məhsulların idarəsi və qiymət tarixçəsi üçündür.
 
-## 🎥 Example: A Full Trendyol Product
+## Funksiyalar
 
-```json
-{
-  "id": 905790695,
-  "name": "Pole Star Top İnci Mine Detaylı Üçlü Kombin Kolye",
-  "link": "https://www.trendyol.com/magicstone/pole-star-top-inci-mine-detayli-uclu-kombin-kolye-p-905790695",
-  "brand": { "id": 1008201, "name": "MagicStone" },
-  "category": { "id": 103546, "name": "Bijuteri Kolye", "hierarchy": "Aksesuar/Takı & Mücevher/Kolye/Bijuteri Kolye" },
-  "gender": "Kadın",
-  "images": ["https://cdn.dsmcdn.com/ty1648/prod/QC/20250310/17/b3a343e8-be2c-3cfd-bd9b-c7a18775456f/1_org_zoom.jpg"],
-  "price": { "current": 139, "original": 139, "discount_rate": null, "currency": "TRY" },
-  "rating": { "average": 4.36, "count": 3302, "comment_count": 1840 },
-  "favorite_count": 247400,
-  "is_in_stock": true,
-  "stock": { "is_running_out": false, "max_sale_limit": 10, "is_sellable": true },
-  "rush_delivery_hours": 24,
-  "variants": [
-    { "item_number": 1262050948, "value": "45 cm", "barcode": "KL20576", "is_in_stock": true, "price": 149 }
-  ],
-  "attributes": [
-    { "name": "Materyal", "value": "Lak Kaplama", "is_highlighted": true },
-    { "name": "Taş Cinsi", "value": "İnci", "is_highlighted": true }
-  ],
-  "merchant": { "id": 207811, "name": "MagicStoneTakı", "score": 9.5, "city": "İstanbul", "is_cash_on_delivery_eligible": true },
-  "promotions": [
-    { "id": 29034114, "name": "4 Al 3 Öde", "type": "TwoForOne", "end_date": "2026-12-31" }
-  ],
-  "top_rankings": [{ "type": "bestSeller", "rank": 1 }],
-  "description": "Kararmaya karşı özel kaplama kullanılmıştır.\nKombinimiz birleşik değildir. Ayrı ayrı da kullanılabilir.\nBoyut:40,45 cm."
-}
+- Trendyol məhsul detalları, axtarış, rəylər, suallar və variantlar.
+- Kateqoriya, brend və mağaza məlumatları.
+- Bestseller kateqoriyaları və məhsulları.
+- Python API və birbaşa Python funksiyaları ilə istifadə.
+- Supabase-də məhsul siyahısı və qiymət tarixçəsi.
+- Autentifikasiyalı dashboard: məhsul əlavə etmək, hədəf qiyməti dəyişmək və məhsulu silmək.
+- GitHub Actions vasitəsilə hər 3 saatdan bir qiymət yoxlaması.
+- Qiymət dəyişməsi və hədəf qiymət bildirişləri Telegram-a göndərilir.
+
+## Arxitektura
+
+```text
+Trendyol
+  ├─ Python scraper API (run.py / trendyol/)
+  └─ Dashboard məhsul preview (Supabase manage-products Edge Function)
+          |
+          v
+GitHub Actions ── bridge_check_price.py ── Supabase
+                                             ├─ tracked_products
+                                             ├─ price_history
+                                             └─ check-price Edge Function
+                                                       |
+                                                       v
+                                                    Telegram
+
+GitHub Pages (docs/index.html) ── Supabase Auth + manage-products
 ```
 
-*Trimmed for readability.*
+Dashboard məhsul preview-u Trendyol səhifəsinin paylaşılan məlumatlarını Edge Function daxilində oxuyur. Planlı qiymət yoxlaması isə mövcud Python scraper vasitəsilə aparılır. Bunlar eyni məqsədə xidmət edən, lakin hazırda ayrı məlumat çıxarma yollarıdır.
 
-## 🚀 Unlimited Free Trendyol Data — Get It in 60 Seconds
+## Scraper API-ni lokal işə salmaq
 
-1️⃣ Clone and install:
+Tələblər: Python 3.11 və pip.
+
 ```bash
-git clone https://github.com/omkarcloud/trendyol-scraper
+git clone https://github.com/revan44555/trendyol-scraper.git
 cd trendyol-scraper
 python -m pip install -r requirements.txt
-```
-
-2️⃣ Start the API:
-```bash
 python run.py
 ```
 
-3️⃣ Get your first data:
+API standart olaraq `http://localhost:8000` ünvanında işləyir. Sınaq sorğusu:
+
 ```bash
 curl "http://localhost:8000/products/details?product=905790695"
 ```
 
-```json
-{
-  "id": 905790695,
-  "name": "Pole Star Top İnci Mine Detaylı Üçlü Kombin Kolye",
-  "link": "https://www.trendyol.com/magicstone/pole-star-top-inci-mine-detayli-uclu-kombin-kolye-p-905790695",
-  "brand": { "id": 1008201, "name": "MagicStone" },
-  "category": { "id": 103546, "name": "Bijuteri Kolye", "hierarchy": "Aksesuar/Takı & Mücevher/Kolye/Bijuteri Kolye" },
-  "price": { "current": 139, "original": 139, "currency": "TRY" },
-  "rating": { "average": 4.36, "count": 3302, "comment_count": 1840 },
-  "favorite_count": 247400,
-  "is_in_stock": true,
-  "variant_attribute": "Beden",
-  "variants": [
-    { "item_number": 1262050948, "value": "45 cm", "barcode": "KL20576", "is_in_stock": true, "is_selected": true, "price": 149 }
-  ],
-  "merchant": { "id": 207811, "name": "MagicStoneTakı", "score": 9.5, "city": "İstanbul" },
-  "top_rankings": [{ "type": "bestSeller", "rank": 1 }]
-}
+Sağlamlıq yoxlaması:
+
+```bash
+curl "http://localhost:8000/health"
 ```
 
-All 14 endpoints are now live at `http://localhost:8000`.
+Portu dəyişmək üçün:
 
-Want prices in euros or dirhams? Add `country=DE` or `country=AE` to any call — 35 Trendyol storefronts are supported.
+```bash
+PORT=9000 python run.py
+```
 
-## 📚 Endpoints
+Proxy yalnız ehtiyac olduqda `TRENDYOL_PROXY` mühit dəyişəni ilə verilə bilər.
 
-14 endpoints cover everything you need.
+### API endpoint-ləri
 
-| Endpoint | Path | Returns |
-|---|---|---|
-| Product Details | `/products/details` | Price, stock, sizes, specs, ratings and every seller's offer |
-| Search Products | `/products/search` | 36 products per page, with brand, category and price filters |
-| Product Reviews | `/products/reviews` | 50 reviews per page with photos, rating breakdown and AI summary |
-| Product Questions | `/products/questions` | Buyer questions with the seller's answers, 50 per page |
-| Product Variants | `/products/variants` | Sizes with stock, plus sibling colours and storage options |
-| Similar Products | `/products/similar` | 24 recommended look-alikes with prices and ratings |
-| Categories | `/categories/list` | The full category menu with IDs and links |
-| Category Products | `/categories/products` | 36 products per page from any category, filterable |
-| Brand Products | `/brands/products` | 36 products per page from any brand, filterable |
-| Store Details | `/stores/details` | Score, followers, product count, shipping and reply times |
-| Store Products | `/stores/products` | 20 products per page from any store, searchable |
-| Store Reviews | `/stores/reviews` | Reviews across a store's products, 20 per page |
-| Best Seller Categories | `/rankings/categories` | The 4,000+ category lists behind Trendyol's best-sellers |
-| Best Sellers | `/rankings/products` | Top 100 best-selling, most viewed or most favourited per category |
+| Sahə | Endpoint |
+|---|---|
+| Məhsul | `/products/details`, `/products/search`, `/products/reviews`, `/products/questions`, `/products/variants`, `/products/similar` |
+| Kateqoriya | `/categories/list`, `/categories/products` |
+| Brend | `/brands/products` |
+| Mağaza | `/stores/details`, `/stores/products`, `/stores/reviews` |
+| Reytinq | `/rankings/categories`, `/rankings/products` |
 
-## 🔍 Exploring Parameters
+Hər endpoint həm birbaşa `/...`, həm də `/trendyol/...` prefiksi ilə mövcuddur. Parametrlər və cavab sxemləri `trendyol/schemas.py` və `trendyol/api.py` fayllarında müəyyən edilir.
 
-The same API is published on RapidAPI, and its playground is the easiest place to try parameters and see raw responses. Once a request looks right, run it locally for **unlimited free** data.
+### Python-dan birbaşa istifadə
 
-1. [Subscribe to the free plan](https://rapidapi.com/OmkarCloud/api/best-trendyol-scraper-free-1000-calls/pricing) — 1,000 calls/month, no credit card.
-2. [Try the endpoints in the playground](https://rapidapi.com/OmkarCloud/api/best-trendyol-scraper-free-1000-calls/playground) — every param is pre-filled, so you see real data in one click.
-3. Copy the generated code and replace `https://best-trendyol-scraper-free-1000-calls.p.rapidapi.com` with `http://localhost:8000`. It will now run against your local API.
+HTTP server açmadan scraper funksiyalarını çağırmaq mümkündür:
 
 ```python
-import requests
+from trendyol.api import product_details, products_search
 
-# generated by the playground, host swapped for the local API
-response = requests.get(
-    "http://localhost:8000/products/details",
-    params={"product": "905790695"},
-)
-print(response.json())
+product = product_details(product="905790695", country="TR")
+results = products_search(query="airpods", page=1, country="TR")
+print(product)
+print(results)
 ```
 
-## 💬 Have Questions? We Have Answers.
+Nümunə skript `main.py` faylındadır.
 
-You're a developer — we know how hard completing a project can be. So we offer full support: just message us and we'll reply ✅ with a solution within 1 working day.
+## Qiymət izləyicisini qurmaq
 
-[![Message Us on WhatsApp about Trendyol Scraper](https://raw.githubusercontent.com/omkarcloud/assets/master/images/whatsapp-us.png)](https://www.omkar.cloud/l/trendyol-scraper-github-whatsapp)
+Ətraflı Supabase Auth, SQL migration, Edge Function və GitHub Pages quraşdırma təlimatı:
 
-[![Ask Us by Email about Trendyol Scraper](https://raw.githubusercontent.com/omkarcloud/assets/master/images/ask-on-email.png)](mailto:happy.to.help@omkar.cloud?subject=Help%20with%20Trendyol%20Scraper%20API&body=I%20need%20help%20using%20the%20Trendyol%20Scraper%20API.)
+[`docs/DASHBOARD_SETUP.md`](docs/DASHBOARD_SETUP.md)
 
-## ⚡ Popular Scrapers by Omkar Cloud
+Canlı dashboard:
 
-- [**Google Maps Scraper (3,100+ GitHub Stars)**](https://github.com/omkarcloud/google-maps-scraper) — type "dentists in New York", get every business as a ready-to-call lead list: phones, emails, websites & reviews. Up to 100K free leads/month.
-- [**G2 Scraper**](https://www.omkar.cloud/tools/g2-scraper) — G2 product details, ratings & AI-found contacts
-- [**Website Email Contact Scraper**](https://www.omkar.cloud/tools/website-email-contact-scraper) — emails, phones & socials from any website
-- [**AliExpress Scraper**](https://www.omkar.cloud/tools/aliexpress-scraper-api) — live product details, SKU variants, stock & shipping
-- [**Booking Scraper**](https://www.omkar.cloud/tools/booking-scraper) — Booking.com hotels: prices, ratings, rooms & amenities
-- [**Etsy Scraper**](https://www.omkar.cloud/tools/etsy-scraper) — Etsy products: prices, discounts, shops & variations
+https://revan44555.github.io/trendyol-scraper/
 
-## ⭐ Love It? [Star It ⭐!](https://github.com/omkarcloud/trendyol-scraper)
+### Avtomatik qiymət yoxlaması
 
-Star the repo ⭐ and become my star hero!
+`.github/workflows/check-price.yml` planlı işi hər 3 saatdan bir, UTC vaxtı ilə saatın 17-ci dəqiqəsində başladır. Workflow üçün GitHub repository secrets bölməsində aşağıdakılar tələb olunur:
 
-It's just 1 click, but it means the world to me.
+- `SUPABASE_URL`
+- `SUPABASE_SERVICE_ROLE_KEY`
 
-[![Star us on GitHub](https://raw.githubusercontent.com/omkarcloud/google-maps-scraper/master/screenshots/star-us.png)](https://github.com/omkarcloud/trendyol-scraper)
+Telegram və Supabase server açarları yalnız uyğun server/CI secret-lərində saxlanmalıdır. Onları README-yə, HTML/JavaScript-ə, commit-ə və ya GitHub Pages-ə yerləşdirməyin.
+
+Supabase Edge Function `check-price` üçün aşağıdakı server secrets də konfiqurasiya olunmalıdır:
+
+- `SUPABASE_URL`
+- `SUPABASE_SERVICE_ROLE_KEY`
+- `TELEGRAM_BOT_TOKEN`
+- `TELEGRAM_CHAT_ID`
+
+## Testlər
+
+```bash
+python -m pip install -r requirements.txt
+python -m pytest -q
+```
+
+GitHub Actions əlavə olaraq Python mənbələrini compile edir, Edge Function TypeScript kodunu yoxlayır və dashboard JavaScript sintaksisini təsdiqləyir.
+
+## Layihə strukturu
+
+- `trendyol/`, `scraper_utils/` — scraper mühərriki və köməkçi modullar.
+- `routes.py`, `run.py` — HTTP API.
+- `main.py` — birbaşa Python nümunəsi.
+- `bridge_check_price.py` — scraper nəticələrini Supabase-ə ötürən planlı körpü.
+- `supabase/functions/check-price/` — qiymət tarixçəsi və Telegram bildirişləri.
+- `supabase/functions/manage-products/` — autentifikasiyalı dashboard məhsul əməliyyatları.
+- `supabase/migrations/` — verilənlər bazası dəyişiklikləri.
+- `docs/index.html` — GitHub Pages-də yayımlanan dashboard.
+- `tests/` — avtomatlaşdırılmış testlər.
+
+## Hüquqi və istifadə qeydi
+
+Scraper-i istifadə etməzdən əvvəl Trendyol-un istifadə şərtlərini, tətbiq olunan qanunları, məxfilik və məlumatların istifadəsi tələblərini yoxlayın. Sorğuların tezliyini məsuliyyətlə idarə edin. Bu layihə Trendyol ilə rəsmi əlaqəli və ya onun tərəfindən təsdiqlənmiş məhsul deyil.
+
+## Lisenziya və mənşə
+
+Layihədəki scraper komponentləri əvvəlki açıq mənbəli Trendyol scraper layihəsindən törəyir. Orijinal MIT lisenziyasının müəlliflik və bildiriş şərtləri `LICENSE` faylında saxlanılır. Yeni qiymət izləmə, Supabase və dashboard əlavələri bu repozitoriyanın ayrıca inkişafıdır.
