@@ -78,7 +78,7 @@ Function aşağıdakı autentifikasiyalı əməliyyatları təmin edir:
 - hədəf qiymətin yenilənməsi;
 - məhsulun silinməsi.
 
-Məhsul yaratdıqda ilk qiymət müşahidəsi `price_history` cədvəlinə yazılır. Məhsul preview-u hazırda Türkiyə Trendyol səhifəsində göstərilən əsas/winning offer qiymətini oxuyur; ölçü/rəng variantı və alternativ satıcı seçimi təqdim etmir.
+Məhsul yaratdıqda ilk qiymət müşahidəsi `price_history` cədvəlinə yazılır. Məhsul preview-u Türkiyə Trendyol səhifəsində göstərilən əsas/winning offer qiymətini oxuyur. Slicing-attributes endpoint-i variantları qaytardıqda panel rəng/ölçü seçimlərini göstərir və seçilmiş variantı ayrıca məhsul kimi yenidən yoxlayır. Alternativ satıcı təkliflərinin ayrıca izlənməsi hələ dəstəklənmir; qiymət əsas/winning offer üzərindən izlənir.
 
 ## 8. `check-price` və Telegram secrets
 
@@ -92,7 +92,7 @@ Mövcud `check-price` Edge Function-u saxlayın və Supabase Function secrets b�
 - `TELEGRAM_WEBHOOK_SECRET` — Telegram webhook sorğularının `x-telegram-bot-api-secret-token` başlığında göndərdiyi ayrıca təsadüfi secret.
 - `TELEGRAM_BOT_USERNAME` — botun `@` işarəsi olmadan username-i (məs. `MyPriceAlertBot`).
 
-Bu function qiymət müşahidəsini və bildiriş outbox event-ini bir DB transaction-da saxlayır. Telegram göndərilməsi ayrıca icra olunur; uğursuz göndərişlər növbəti qiymət yoxlamasında yenidən cəhd edilir. Outbox yalnız service role üçün açıqdır. Telegram `sendMessage` idempotency key qəbul etmədiyindən, Telegram mesajı qəbul etdikdən sonra `sent` statusu yazılmamış proses dayanarsa, lease bitəndən sonra nadir halda təkrar mesaj riski qalır. Outbox tam olaraq bir dəfə göndəriş zəmanəti vermir; göndəriş vəziyyətini, cəhd sayını və xətanı saxlayır.\n\nBu function qiymət müşahidəsini və bildiriş outbox event-ini bir DB transaction-da saxlayır. Telegram göndərilməsi ayrıca icra olunur; uğursuz göndərişlər növbəti qiymət yoxlamasında yenidən cəhd edilir. Outbox yalnız service role üçün açıqdır. Telegram `sendMessage` idempotency key qəbul etmədiyindən, Telegram mesajı qəbul etdikdən sonra `sent` statusu yazılmamış proses dayanarsa, lease bitəndən sonra nadir halda təkrar mesaj riski qalır. Outbox tam olaraq bir dəfə göndəriş zəmanəti vermir; göndəriş vəziyyətini, cəhd sayını və xətanı saxlayır.
+Bu function qiymət müşahidəsini və bildiriş outbox event-ini bir DB transaction-da saxlayır. Telegram göndərilməsi ayrıca icra olunur; uğursuz göndərişlər növbəti qiymət yoxlamasında yenidən cəhd edilir. Outbox yalnız service role üçün açıqdır. Telegram `sendMessage` idempotency key qəbul etmədiyindən, Telegram mesajı qəbul etdikdən sonra `sent` statusu yazılmamış proses dayanarsa, lease bitəndən sonra nadir halda təkrar mesaj riski qalır. Outbox tam olaraq bir dəfə göndəriş zəmanəti vermir; göndəriş vəziyyətini, cəhd sayını və xətanı saxlayır.
 
 ## 9. Fərdi Telegram hesabını bağlamaq
 
