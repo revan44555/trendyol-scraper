@@ -58,31 +58,44 @@ def request_json(
         raise RuntimeError(f"Network error: {exc.reason}") from None
 
 
-def _content_range_total(response_headers: dict) -> int:
-    """Read the exact total from a PostgREST Content-Range response header."""
+def _parse_content_range(response_headers: dict):
+    """Return (returned_row_count, exact_total_or_none) from PostgREST headers."""
     content_range = next(
         (value for key, value in response_headers.items() if key.lower() == "content-range"),
         None,
     )
-    match = re.fullmatch(r"(?:\d+-\d+|\*)/(\d+)", str(content_range or "").strip())
+    match = re.fullmatch(
+        r"(?:(\\d+)-(\\d+)|\\*)/(\\d+|\\*)",
+        str(content_range or "").strip(),
+    )
     if not match:
         raise RuntimeError(
-            "Supabase response did not include an exact Content-Range total; "
+            "Supabase response did not include a valid Content-Range header; "
             "refusing to silently skip tracked products."
         )
-    return int(match.group(1))
+
+    first, last, total = match.groups()
+    if first is None:
+        returned_count = 0
+    else:
+        returned_count = int(last) - int(first) + 1
+        if int(first) != 0:
+            raise RuntimeError("Supabase returned an unexpected range for a keyset page.")
+    exact_total = int(total) if total != "*" else None
+    return returned_count, exact_total
 
 
 def fetch_tracked_products(supabase_url: str, headers: dict, page_size: int = 500) -> list:
-    """Fetch all tracked products with keyset pagination and exact-count checks.
+    """Fetch tracked products using keyset pagination and PostgREST range validation.
 
-    PostgREST may return fewer rows than requested when its server-side max-rows
-    limit is lower than page_size. The exact remaining count in Content-Range
-    distinguishes a genuinely final page from a server-truncated page.
+    The first request asks for an exact count. Later pages use id > last_id and
+    reuse that initial count, avoiding a costly exact COUNT over the remaining
+    table on every page. Content-Range is validated on every response so a
+    server-side max-rows cap cannot be mistaken for the end of the result set.
 
-    Keyset pagination (id > last_id) avoids offset shifts when earlier rows are
-    deleted while the scan is running. A changing table is not a transactionally
-    consistent snapshot; rows inserted behind the cursor wait until the next run.
+    Keyset pagination avoids offset shifts when earlier rows are deleted. This
+    is not a transactionally consistent database snapshot: concurrent changes
+    can still make the scan fail, in which case it fails closed for a retry.
     """
     if type(page_size) is not int or page_size < 1 or page_size > 1000:
         raise ValueError("page_size must be an integer between 1 and 1000")
@@ -95,6 +108,7 @@ def fetch_tracked_products(supabase_url: str, headers: dict, page_size: int = 50
     products = []
     last_id = None
     seen_ids = set()
+    initial_total = None
 
     while True:
         query = dict(base_query)
@@ -108,8 +122,12 @@ def fetch_tracked_products(supabase_url: str, headers: dict, page_size: int = 50
             **headers,
             "Range-Unit": "items",
             "Range": f"0-{page_size - 1}",
-            "Prefer": "count=exact",
         }
+        if initial_total is None:
+            page_headers["Prefer"] = "count=exact"
+        else:
+            page_headers.pop("Prefer", None)
+
         _, page, response_headers = request_json(
             products_url,
             headers=page_headers,
@@ -118,14 +136,24 @@ def fetch_tracked_products(supabase_url: str, headers: dict, page_size: int = 50
         if not isinstance(page, list):
             raise RuntimeError("Supabase did not return a product list.")
 
-        remaining_count = _content_range_total(response_headers)
-        if remaining_count < len(page):
-            raise RuntimeError("Supabase Content-Range is inconsistent with the returned page.")
+        range_count, exact_total = _parse_content_range(response_headers)
+        if range_count != len(page):
+            raise RuntimeError(
+                "Supabase Content-Range does not match the number of returned products."
+            )
+        if initial_total is None:
+            if exact_total is None:
+                raise RuntimeError(
+                    "Supabase did not return an exact initial product count; "
+                    "refusing to start an incomplete scan."
+                )
+            initial_total = exact_total
 
         if not page:
-            if remaining_count:
+            if len(products) < initial_total:
                 raise RuntimeError(
-                    f"Supabase reported {remaining_count} remaining products but returned an empty page."
+                    "Supabase returned an empty page before all initially counted products "
+                    "were fetched; the table may have changed during pagination."
                 )
             break
 
@@ -141,10 +169,7 @@ def fetch_tracked_products(supabase_url: str, headers: dict, page_size: int = 50
             last_id = product_id
             products.append(product)
 
-        # This page may be shorter than requested because PostgREST's configured
-        # max-rows is lower than page_size. Continue until exact remaining count
-        # proves that every row in this keyset query was returned.
-        if len(page) >= remaining_count:
+        if len(products) >= initial_total:
             break
 
     return products
