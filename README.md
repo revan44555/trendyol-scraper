@@ -139,7 +139,7 @@ https://revan44555.github.io/trendyol-scraper/
 - `SUPABASE_URL`
 - `SUPABASE_SERVICE_ROLE_KEY`
 - `SCHEDULER_SECRET`
-- `SUPABASE_ACCESS_TOKEN` — Edge Function deploy workflow-u üçün Supabase account access token; `master`-ə push zamanı hər iki function-u deploy edir.
+- `SUPABASE_ACCESS_TOKEN` — Edge Function deploy workflow-u üçün Supabase account access token; `master`-ə push zamanı `check-price`, `manage-products` və `telegram-link` Edge Function-larını deploy edir.
 
 Telegram və Supabase server açarları yalnız uyğun server/CI secret-lərində saxlanmalıdır. Onları README-yə, HTML/JavaScript-ə, commit-ə və ya GitHub Pages-ə yerləşdirməyin.
 
@@ -153,7 +153,7 @@ Supabase Edge Function `check-price` üçün aşağıdakı server secrets də ko
 - `TELEGRAM_WEBHOOK_SECRET` — Telegram webhook-un secret header-ı.
 - `SCHEDULER_SECRET` — GitHub Actions bridge ilə eyni dəyər; `check-price` bu başlıqsız çağırışları rədd edir.
 
-Fərdi Telegram linkləmə üçün `supabase/migrations/202612130004_telegram_user_links.sql` migration-ını tətbiq edin, `telegram-link` Edge Function-u deploy edin və Bot API `setWebhook` metodunu `docs/DASHBOARD_SETUP.md` təlimatına uyğun konfiqurasiya edin. Alternativ satıcı izləməsi üçün `supabase/migrations/202612130006_alternate_seller_tracking.sql` migration-ını da tətbiq edin.
+Fərdi Telegram linkləmə üçün `supabase/migrations/202612130004_telegram_user_links.sql` migration-ını tətbiq edin, `telegram-link` Edge Function-u deploy edin və Bot API `setWebhook` metodunu `docs/DASHBOARD_SETUP.md` təlimatına uyğun konfiqurasiya edin. Alternativ satıcı izləməsi üçün `supabase/migrations/202612130006_alternate_seller_tracking.sql`, indeks düzəlişləri üçün isə `supabase/migrations/202612130007_cleanup_supabase_index_advisories.sql` migration-larını da tətbiq edin.
 
 ## Testlər
 
