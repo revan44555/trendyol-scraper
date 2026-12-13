@@ -282,12 +282,22 @@ Deno.serve(async (req) => {
         return json({ ok: false, error: "Hədəf qiymət sıfırdan böyük olmalıdır." }, 400);
       }
       const { data, error } = await admin.from("tracked_products")
-        .update({ target_price_tl: targetPrice, updated_at: new Date().toISOString() })
-        .eq("id", productId).eq("user_id", userId)
-        .select("id,target_price_tl").maybeSingle();
+        .select("id,target_price_tl,last_notified_price_tl")
+        .eq("id", productId).eq("user_id", userId).maybeSingle();
       if (error) throw error;
       if (!data) return json({ ok: false, error: "Məhsul tapılmadı və ya bu hesaba aid deyil." }, 404);
-      return json({ ok: true, product: data });
+      const update: Record<string, unknown> = {
+        target_price_tl: targetPrice,
+        updated_at: new Date().toISOString(),
+      };
+      if (Number(data.target_price_tl) !== targetPrice) update.last_notified_price_tl = null;
+      const { data: updated, error: updateError } = await admin.from("tracked_products")
+        .update(update)
+        .eq("id", productId).eq("user_id", userId)
+        .select("id,target_price_tl,last_notified_price_tl").maybeSingle();
+      if (updateError) throw updateError;
+      if (!updated) return json({ ok: false, error: "Məhsul tapılmadı və ya bu hesaba aid deyil." }, 404);
+      return json({ ok: true, product: updated });
     }
 
     if (action === "delete") {
