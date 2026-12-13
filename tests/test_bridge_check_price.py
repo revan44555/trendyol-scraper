@@ -188,15 +188,16 @@ def test_missing_scheduler_secret_stops_before_any_request(monkeypatch):
 
 def _page_response(page, remaining):
     end = len(page) - 1
-    content_range = f"0-{end}/{remaining}" if page else f"*/{remaining}"
+    total = "*" if remaining is None else remaining
+    content_range = f"0-{end}/{total}" if page else f"*/{total}"
     return 200, page, {"Content-Range": content_range}
 
 
 def test_fetch_tracked_products_uses_keyset_and_exact_count(monkeypatch):
     pages = [
         ([{"id": "a"}, {"id": "b"}], 5),
-        ([{"id": "c"}, {"id": "d"}], 3),
-        ([{"id": "e"}], 1),
+        ([{"id": "c"}, {"id": "d"}], None),
+        ([{"id": "e"}], None),
     ]
     requests = []
 
@@ -224,8 +225,8 @@ def test_fetch_tracked_products_continues_when_server_caps_page_below_requested(
     # page_size=500 but the server max-rows is simulated as 200.
     pages = [
         ([{"id": f"{i:04d}"} for i in range(200)], 450),
-        ([{"id": f"{i:04d}"} for i in range(200, 400)], 250),
-        ([{"id": f"{i:04d}"} for i in range(400, 450)], 50),
+        ([{"id": f"{i:04d}"} for i in range(200, 400)], None),
+        ([{"id": f"{i:04d}"} for i in range(400, 450)], None),
     ]
     calls = []
 
@@ -274,7 +275,7 @@ def test_fetch_tracked_products_rejects_empty_page_with_remaining_rows(monkeypat
 
 
 def test_fetch_tracked_products_rejects_duplicate_or_unordered_ids(monkeypatch):
-    pages = [([{"id": "b"}], 2), ([{"id": "b"}], 1)]
+    pages = [([{"id": "b"}], 2), ([{"id": "b"}], None)]
 
     def fake_request_json(url, *, method="GET", headers=None, body=None, return_headers=False):
         return _page_response(*pages.pop(0))
@@ -288,3 +289,13 @@ def test_fetch_tracked_products_rejects_duplicate_or_unordered_ids(monkeypatch):
 def test_fetch_tracked_products_rejects_invalid_page_size(page_size):
     with pytest.raises(ValueError, match="page_size"):
         bridge.fetch_tracked_products("https://example.supabase.co", {}, page_size=page_size)
+
+
+
+def test_fetch_tracked_products_rejects_content_range_length_mismatch(monkeypatch):
+    def fake_request_json(url, *, method="GET", headers=None, body=None, return_headers=False):
+        return 200, [{"id": "a"}], {"Content-Range": "0-1/1"}
+
+    monkeypatch.setattr(bridge, "request_json", fake_request_json)
+    with pytest.raises(RuntimeError, match="does not match"):
+        bridge.fetch_tracked_products("https://example.supabase.co", {}, page_size=2)
