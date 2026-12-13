@@ -50,6 +50,14 @@ python -m pip install -r requirements.txt
 python run.py
 ```
 
+Docker ilə işə salmaq üçün image-ə API açarını runtime-da ötürün və portu yalnız lokal interfeysə publish edin:
+
+```bash
+docker build -t trendyol-scraper .
+docker run --rm -p 127.0.0.1:8000:8000 \
+  -e API_KEY='uzun-təsadüfi-və-məxfi-açar' trendyol-scraper
+```
+
 API standart olaraq `http://localhost:8000` ünvanında işləyir. Loopback ünvanında (`127.0.0.1`, `::1`, `localhost`) API key olmadan lokal inkişaf mümkündür. API hər IP üçün standart olaraq 60 saniyə ərzində 60 sorğuya icazə verir.
 
 ### Public və ya şəbəkəyə açıq deployment
