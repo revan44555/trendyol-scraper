@@ -2,6 +2,7 @@ import { createClient } from "https://esm.sh/@supabase/supabase-js@2";
 import { AppError } from "./errors.ts";
 import { isShortLinkHost, isTrendyolHost, validateProductUrl } from "./product_url.ts";
 import { parseVariantOptions } from "./product_variants.ts";
+import { parseSellerOffers } from "./product_sellers.ts";
 
 const ALLOWED_ORIGIN = "https://revan44555.github.io";
 const MAX_TARGET_PRICE_TL = 10_000_000;
@@ -161,53 +162,10 @@ async function fetchProduct(rawUrl: string) {
     ? product.merchantListing : {};
   const winner = listing.winnerVariant && typeof listing.winnerVariant === "object"
     ? listing.winnerVariant : {};
-  const mainPrice = winner.price && typeof winner.price === "object" ? winner.price : {};
-  const mainPriceValue = moneyValue(mainPrice.discountedPrice) ?? moneyValue(mainPrice.sellingPrice);
-  const mainMerchant = listing.merchant && typeof listing.merchant === "object" ? listing.merchant : {};
+  const sellerOffers = parseSellerOffers(listing, Boolean(product.inStock));
+  const mainMerchant = listing.merchant && typeof listing.merchant === "object"
+    ? listing.merchant : {};
   const mainMerchantId = String(mainMerchant.id ?? "").trim();
-  const rawOtherMerchants = Array.isArray(listing.otherMerchants) ? listing.otherMerchants : [];
-  const offerPrice = (offer: Record<string, unknown>) => {
-    const variants = Array.isArray(offer.variants) ? offer.variants : [];
-    const firstVariant = variants.find((item) => item && typeof item === "object") as Record<string, unknown> | undefined;
-    const price = offer.price && typeof offer.price === "object"
-      ? offer.price as Record<string, unknown>
-      : firstVariant?.price && typeof firstVariant.price === "object"
-      ? firstVariant.price as Record<string, unknown>
-      : {};
-    const value = moneyValue(price.discountedPrice) ?? moneyValue(price.sellingPrice);
-    const currency = String(price.currency || "TRY").toUpperCase();
-    return currency === "TRY" || currency === "TL" ? value : null;
-  };
-  const sellerOffers: Array<{
-    merchant_id: string;
-    merchant_name: string;
-    price_tl: number;
-    selected: boolean;
-    url: string;
-  }> = [];
-  if (mainMerchantId && mainPriceValue !== null && mainPriceValue > 0) {
-    sellerOffers.push({
-      merchant_id: mainMerchantId,
-      merchant_name: String(mainMerchant.name || "Trendyol").slice(0, 160),
-      price_tl: mainPriceValue,
-      selected: false,
-      url: "",
-    });
-  }
-  for (const rawOffer of rawOtherMerchants) {
-    if (!rawOffer || typeof rawOffer !== "object") continue;
-    const offer = rawOffer as Record<string, unknown>;
-    const merchantId = String(offer.id ?? "").trim();
-    const price = offerPrice(offer);
-    if (!/^\d{1,20}$/.test(merchantId) || /^0+$/.test(merchantId) || price === null || price <= 0) continue;
-    sellerOffers.push({
-      merchant_id: merchantId,
-      merchant_name: String(offer.name || "Satıcı").trim().slice(0, 160),
-      price_tl: price,
-      selected: false,
-      url: "",
-    });
-  }
   const requestedMerchantId = new URL(initial.url).searchParams.get("merchantId")?.trim() || mainMerchantId;
   const selectedOffer = sellerOffers.find((offer) => offer.merchant_id === requestedMerchantId);
   if (!selectedOffer) {
@@ -217,9 +175,6 @@ async function fetchProduct(rawUrl: string) {
   const currentPrice = selectedOffer.price_tl;
   const selectedMerchantName = selectedOffer.merchant_name;
   const currency = "TRY";
-  if (currentPrice === null || currentPrice <= 0) {
-    throw new AppError("Məhsulun etibarlı cari qiyməti tapılmadı.");
-  }
 
   const images = Array.isArray(product.images) ? product.images : [];
   const image = images.map(imageUrl).find(Boolean) || null;
@@ -250,7 +205,7 @@ async function fetchProduct(rawUrl: string) {
     image_url: image,
     current_price_tl: currentPrice,
     currency,
-    in_stock: selectedOffer.merchant_id === mainMerchantId ? Boolean(product.inStock) : true,
+    in_stock: selectedOffer.in_stock,
     product_group_id: product.productGroupId ? String(product.productGroupId) : null,
   };
 }
