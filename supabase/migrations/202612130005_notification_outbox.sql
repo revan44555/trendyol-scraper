@@ -44,7 +44,7 @@ as $$
 declare
   outbox_id uuid;
 begin
-  if coalesce(auth.role(), '') <> 'service_role' then
+  if coalesce(current_setting('request.jwt.claim.role', true), '') <> 'service_role' then
     raise exception 'forbidden';
   end if;
 
