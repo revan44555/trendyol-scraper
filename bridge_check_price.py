@@ -65,7 +65,7 @@ def _parse_content_range(response_headers: dict):
         None,
     )
     match = re.fullmatch(
-        r"(?:(\\d+)-(\\d+)|\\*)/(\\d+|\\*)",
+        r"(?:(\d+)-(\d+)|\*)/(\d+|\*)",
         str(content_range or "").strip(),
     )
     if not match:
