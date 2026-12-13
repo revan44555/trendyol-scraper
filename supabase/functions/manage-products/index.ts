@@ -223,6 +223,39 @@ Deno.serve(async (req) => {
 
     const body = await req.json();
     const action = String(body.action || "");
+
+    if (action === "telegram-link-status") {
+      const { data, error } = await admin.from("telegram_chat_links")
+        .select("telegram_username,first_name,linked_at")
+        .eq("user_id", userId).maybeSingle();
+      if (error) throw error;
+      return json({ ok: true, linked: Boolean(data), link: data || null });
+    }
+
+    if (action === "telegram-link-start") {
+      const botUsername = (Deno.env.get("TELEGRAM_BOT_USERNAME") || "").replace(/^@/, "").trim();
+      if (!/^[A-Za-z0-9_]{5,32}$/.test(botUsername)) {
+        throw new AppError("Telegram bot username serverdə konfiqurasiya edilməyib.", 503);
+      }
+      const bytes = crypto.getRandomValues(new Uint8Array(32));
+      const challenge = Array.from(bytes, (byte) => byte.toString(16).padStart(2, "0")).join("");
+      const digest = await crypto.subtle.digest("SHA-256", new TextEncoder().encode(challenge));
+      const tokenHash = Array.from(new Uint8Array(digest), (byte) => byte.toString(16).padStart(2, "0")).join("");
+      const expiresAt = new Date(Date.now() + 10 * 60 * 1000).toISOString();
+      const { error } = await admin.from("telegram_link_tokens").upsert({
+        user_id: userId,
+        token_hash: tokenHash,
+        expires_at: expiresAt,
+        created_at: new Date().toISOString(),
+      }, { onConflict: "user_id" });
+      if (error) throw error;
+      return json({
+        ok: true,
+        url: `https://t.me/${botUsername}?start=${challenge}`,
+        expires_at: expiresAt,
+      });
+    }
+
     if (action === "preview") {
       const product = await fetchProduct(String(body.url || ""));
       return json({ ok: true, product });
