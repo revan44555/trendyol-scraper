@@ -114,7 +114,9 @@ curl -X POST "https://api.telegram.org/bot$TELEGRAM_BOT_TOKEN/setWebhook" \
 5. Dashboard-a daxil olun və **Telegram bağla** düyməsini basın. Açılan Telegram botunda **Start** düyməsini basın. Token 10 dəqiqə ərzində etibarlıdır və birdəfəlik istifadə olunur.
 6. Dashboard-u yeniləyin. Telegram statusu bağlı hesabı göstərməlidir.
 
-Webhook-u yoxlamaq üçün Telegram Bot API `getWebhookInfo` metodundan istifadə edin. Bot tokenini heç vaxt brauzerə və ya repository-yə yazmayın.
+Webhook-u yoxlamaq üçün Telegram Bot API `getWebhookInfo` metodundan istifadə edin. Cavabdakı `url` mütləq `/functions/v1/telegram-link` ilə bitməlidir; `/functions/v1/telegram-webhook` köhnə handler-dir və yeni fərdi linkləmə axınını işə salmır. Köhnə handler-in `/add`, `/list`, `/remove` bot əmrləri yeni `telegram-link` handler-ində dəstəklənmir; məhsul idarəsini dashboard-dan edin. Yeni webhook-un düzgün işlədiyini təsdiqləyənədək köhnə Edge Function-u silməyin.
+
+Bot tokenini heç vaxt brauzerə və ya repository-yə yazmayın. `getWebhookInfo` cavabında `last_error_message` və `pending_update_count` sahələrini də yoxlayın.
 
 `check-price` artıq `tracked_products.user_id` vasitəsilə sahibin təsdiqlənmiş Telegram chat ID-sini tapır. İstifadəçi Telegram-ı bağlamayıbsa və həmin məhsul üçün bildiriş yaranıbsa, qiymət snapshot-u irəli çəkilmir; növbəti scheduler run eyni bildirişi yenidən yoxlayır. Beləliklə, bildiriş linkləmədən əvvəl yaranıbsa itmir. Sahibə bağlı məhsullar üçün qlobal `TELEGRAM_CHAT_ID` fallback kimi istifadə edilmir; bu dəyişən yalnız köhnə, `user_id`-si olmayan sətirlər üçündür.
 
