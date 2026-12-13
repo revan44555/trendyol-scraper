@@ -226,7 +226,7 @@ Deno.serve(async (req) => {
       const product = await fetchProduct(String(body.url || ""));
       const { data: duplicate, error: duplicateError } = await admin
         .from("tracked_products").select("id")
-        .eq("user_id", userId).eq("url", product.url).maybeSingle();
+        .eq("user_id", userId).eq("trendyol_product_id", product.trendyol_product_id).maybeSingle();
       if (duplicateError) throw duplicateError;
       if (duplicate) return json({ ok: false, error: "Bu məhsul artıq izləmə siyahınızdadır." }, 409);
 
