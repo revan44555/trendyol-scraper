@@ -1,13 +1,5 @@
 import { createClient } from "https://esm.sh/@supabase/supabase-js@2";
-function timingSafeEqual(a: string, b: string): boolean {
-  const x = new TextEncoder().encode(a);
-  const y = new TextEncoder().encode(b);
-  let diff = x.length ^ y.length;
-  for (let i = 0; i < Math.max(x.length, y.length); i++) {
-    diff |= (x[i] ?? 0) ^ (y[i] ?? 0);
-  }
-  return diff === 0;
-}
+import { parseTelegramStart, timingSafeEqual } from "./security.ts";
 
 const json = (body: unknown, status = 200) =>
   new Response(JSON.stringify(body), {
@@ -21,14 +13,21 @@ async function sha256(value: string): Promise<string> {
 }
 
 async function reply(token: string, chatId: string, text: string) {
-  const response = await fetch(`https://api.telegram.org/bot${token}/sendMessage`, {
-    method: "POST",
-    headers: { "Content-Type": "application/json" },
-    body: JSON.stringify({ chat_id: chatId, text, disable_web_page_preview: true }),
-  });
-  const result = await response.json().catch(() => null);
-  if (!response.ok || result?.ok !== true) {
-    console.error("Telegram link confirmation failed:", response.status);
+  const controller = new AbortController();
+  const timeout = setTimeout(() => controller.abort(), 5_000);
+  try {
+    const response = await fetch(`https://api.telegram.org/bot${token}/sendMessage`, {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ chat_id: chatId, text, disable_web_page_preview: true }),
+      signal: controller.signal,
+    });
+    const result = await response.json().catch(() => null);
+    if (!response.ok || result?.ok !== true) {
+      console.error("Telegram link confirmation failed:", response.status);
+    }
+  } finally {
+    clearTimeout(timeout);
   }
 }
 
@@ -50,17 +49,12 @@ Deno.serve(async (req) => {
     }
 
     const update = await req.json().catch(() => null);
-    const message = update?.message;
-    const chat = message?.chat;
-    const text = typeof message?.text === "string" ? message.text.trim() : "";
-    if (!chat || chat.type !== "private" || !text.startsWith("/start")) {
-      return json({ ok: true, ignored: true });
-    }
+    const start = parseTelegramStart(update);
+    if (!start) return json({ ok: true, ignored: true });
 
-    const parts = text.split(/\s+/, 2);
-    const challenge = parts.length === 2 ? parts[1] : "";
-    if (!/^[a-f0-9]{64}$/.test(challenge)) {
-      await reply(botToken, String(chat.id), "Hesabınızı bağlamaq üçün əvvəlcə qiymət izləyicisi dashboard-unda Telegram bağlantısı yaradın.");
+    const { chatId, challenge, username, firstName } = start;
+    if (!challenge) {
+      await reply(botToken, chatId, "Hesabınızı bağlamaq üçün əvvəlcə qiymət izləyicisi dashboard-unda Telegram bağlantısı yaradın.");
       return json({ ok: true, linked: false });
     }
 
@@ -79,16 +73,15 @@ Deno.serve(async (req) => {
       .maybeSingle();
     if (consumeError) throw consumeError;
     if (!consumed) {
-      await reply(botToken, String(chat.id), "Bağlantı kodu etibarsızdır və ya vaxtı bitib. Dashboard-dan yeni kod yaradın.");
+      await reply(botToken, chatId, "Bağlantı kodu etibarsızdır və ya vaxtı bitib. Dashboard-dan yeni kod yaradın.");
       return json({ ok: true, linked: false });
     }
 
-    const chatId = String(chat.id);
     const { error: linkError } = await admin.from("telegram_chat_links").upsert({
       user_id: consumed.user_id,
       chat_id: chatId,
-      telegram_username: typeof message.from?.username === "string" ? message.from.username.slice(0, 64) : null,
-      first_name: typeof message.from?.first_name === "string" ? message.from.first_name.slice(0, 128) : null,
+      telegram_username: username,
+      first_name: firstName,
       linked_at: new Date().toISOString(),
       updated_at: new Date().toISOString(),
     }, { onConflict: "user_id" });
