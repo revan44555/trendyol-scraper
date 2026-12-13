@@ -5,18 +5,80 @@ invalid parameters return HTTP 400), then answered by trendyol/api.py.
 Paged endpoints return count / per_page / current_page / total_pages /
 next / previous alongside the results.
 """
+import hmac
 import json
 import logging
+import math
+import threading
+import time
 from urllib.parse import urlencode
 
-from bottle import request, response, route
+from bottle import hook, request, response, route
 
+import config
 from schema_fields import load_query
 from scraper_errors import BadRequest, NotFound, Unavailable
 from trendyol import api, schemas
 
 
 log = logging.getLogger("trendyol-scraper")
+_rate_limit_lock = threading.Lock()
+_request_times = {}
+
+
+def _request_guard(path, remote_addr, authorization, now=None):
+    """Return an HTTP error tuple or None. Health endpoints remain public."""
+    if path in ("/", "/health"):
+        return None
+
+    now = time.monotonic() if now is None else now
+    window = config.RATE_LIMIT_WINDOW_SECONDS
+    limit = config.RATE_LIMIT_REQUESTS
+    client = remote_addr or "unknown"
+
+    # Apply the limit before checking credentials so invalid keys are also throttled.
+    with _rate_limit_lock:
+        recent = [stamp for stamp in _request_times.get(client, []) if now - stamp < window]
+        if len(recent) >= limit:
+            retry_after = max(1, math.ceil(window - (now - recent[0])))
+            _request_times[client] = recent
+            return 429, {"Retry-After": str(retry_after)}, {"error": "rate limit exceeded"}
+        recent.append(now)
+        _request_times[client] = recent
+        # Bound memory if clients send many distinct source addresses.
+        if len(_request_times) > 10000:
+            cutoff = now - window
+            for key in list(_request_times):
+                kept = [stamp for stamp in _request_times[key] if stamp > cutoff]
+                if kept:
+                    _request_times[key] = kept
+                else:
+                    _request_times.pop(key, None)
+
+    expected = config.API_KEY
+    if expected:
+        supplied = ""
+        if isinstance(authorization, str) and authorization.startswith("Bearer "):
+            supplied = authorization[7:]
+        if not supplied or not hmac.compare_digest(supplied, expected):
+            return 401, {"WWW-Authenticate": "Bearer"}, {"error": "unauthorized"}
+    return None
+
+
+@hook("before_request")
+def protect_api():
+    error = _request_guard(
+        request.path,
+        request.environ.get("REMOTE_ADDR", ""),
+        request.get_header("Authorization", ""),
+    )
+    if error:
+        status, headers, payload = error
+        response.status = status
+        response.content_type = "application/json"
+        for name, value in headers.items():
+            response.set_header(name, value)
+        response.body = json.dumps(payload, ensure_ascii=False)
 
 
 def json_response(data, status=200):
@@ -48,9 +110,7 @@ def _page_link(params, page):
 
 
 def paginate(result, raw_params):
-    """Lift the `pagination` block into count / per_page / current_page /
-    total_pages / next / previous. A listing with no published total sets
-    `has_next` and leaves total_pages null."""
+    """Lift the pagination block into the top-level API response."""
     pagination = result.pop("pagination", None) or {}
     page = _as_int(pagination.get("page")) or _as_int(raw_params.get("page")) or 1
     if "has_next" in pagination:
@@ -74,8 +134,7 @@ def paginate(result, raw_params):
 
 
 def call(path, schema, fn, paginated):
-    """Validate -> run -> map errors: bad params 400, missing record 404,
-    Trendyol failures (retries exhausted / blocked) 500."""
+    """Validate -> run -> map errors to stable HTTP responses."""
     raw = query_dict()
     data, error = load_query(schema, raw)
     if error:
@@ -93,7 +152,6 @@ def call(path, schema, fn, paginated):
         response.set_header("Retry-After", str(max(1, int(getattr(e, "retry_after", 120)))))
         return json_response({"error": str(e) or "temporarily unavailable"}, 503)
     except Exception:
-        # Full detail goes to the log only; clients get no exception text.
         log.exception("trendyol %s failed", path.strip("/"))
         return json_response({"error": f"trendyol {path.strip('/')} failed"}, 500)
     if paginated:
