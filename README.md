@@ -16,6 +16,7 @@ Bu repozitoriyada iki əlaqəli hissə var:
 - Supabase-də məhsul siyahısı və qiymət tarixçəsi.
 - Autentifikasiyalı dashboard: məhsul əlavə etmək, hədəf qiyməti dəyişmək və məhsulu silmək.
 - Dashboard-da AZN qarşılığı üçün ExchangeRate-API-dən gündəlik TRY→AZN istinad məzənnəsi alınır, brauzerdə yenilənmə vaxtına qədər keşlənir və şəbəkə xətasında maksimum 72 saatlıq keş istifadə olunur.
+- Məhsul əlavə etmə pəncərəsi Trendyol-un rəng/ölçü variantlarını göstərə bilər; seçilən variantın ayrıca məhsul ID-si və qiyməti izlənir.
 - GitHub Actions vasitəsilə hər 3 saatdan bir qiymət yoxlaması.
 - Qiymət dəyişməsi və hədəf qiymət bildirişləri Telegram-a göndərilir.
 - Hər hesab öz Telegram şəxsi çatını birdəfəlik təsdiq linki ilə bağlaya bilər; məhsul xəbərdarlıqları sahibinin çatına yönləndirilir.
