@@ -234,6 +234,7 @@ Deno.serve(async (req) => {
       const { error: insertError } = await admin.from("tracked_products").insert({
         id: productId,
         user_id: userId,
+        trendyol_product_id: product.trendyol_product_id,
         title: product.title,
         url: product.url,
         image_url: product.image_url,
