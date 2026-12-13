@@ -46,6 +46,34 @@ main{padding:34px clamp(18px,4vw,54px);max-width:1500px;width:100%;margin:auto}.
   </form>
   <div id="auth-message" class="notice hidden" role="status"></div>
 </div>
+<script>
+/* Keep the password-recovery screen switch independent from dashboard initialization. */
+(function(){
+  const login=document.getElementById("login-form");
+  const forgot=document.getElementById("forgot-password-button");
+  const request=document.getElementById("recovery-request-form");
+  const update=document.getElementById("recovery-update-form");
+  const back=document.getElementById("back-to-login-button");
+  const email=document.getElementById("email");
+  const recoveryEmail=document.getElementById("recovery-email");
+  const message=document.getElementById("auth-message");
+  if(forgot)forgot.addEventListener("click",function(){
+    if(recoveryEmail&&email)recoveryEmail.value=email.value.trim();
+    if(login)login.classList.add("hidden");
+    forgot.classList.add("hidden");
+    if(request)request.classList.remove("hidden");
+    if(update)update.classList.add("hidden");
+    if(message)message.classList.add("hidden");
+  });
+  if(back)back.addEventListener("click",function(){
+    if(login)login.classList.remove("hidden");
+    if(forgot)forgot.classList.remove("hidden");
+    if(request)request.classList.add("hidden");
+    if(update)update.classList.add("hidden");
+    if(message)message.classList.add("hidden");
+  });
+})();
+</script>
 <div id="app" class="shell hidden">
 <aside class="sidebar">
   <div class="brand"><div class="brandmark">₺</div><div><strong>Qiymət İzləyicisi</strong><small>Trendyol monitorinqi</small></div></div>
@@ -138,8 +166,6 @@ productForm.addEventListener("submit",async e=>{e.preventDefault();const target=
 function activateView(view){currentView=view;document.querySelectorAll("[data-view]").forEach(x=>x.classList.toggle("active",x.dataset.view===view));document.getElementById("page-title").textContent=views[view][0];document.getElementById("page-subtitle").textContent=views[view][1];document.querySelector(".stats").classList.toggle("hidden",!["overview","analytics"].includes(view));document.querySelector(".grid").classList.toggle("hidden",!["overview","history","analytics"].includes(view));document.getElementById("products-section").classList.toggle("hidden",!["overview","products"].includes(view))}
 
 document.getElementById("login-form").addEventListener("submit",async e=>{e.preventDefault();if(!supabase){notice(authMessage,"Supabase bağlantısı hazır deyil. Səhifəni yeniləyin; problem qalarsa bağlantı xətasını yoxlayın.","error");return;}const button=document.getElementById("login-button");button.disabled=true;button.textContent="Yoxlanılır...";try{const {error}=await supabase.auth.signInWithPassword({email:document.getElementById("email").value.trim(),password:document.getElementById("password").value});if(error)throw error;authMessage.classList.add("hidden")}catch(err){notice(authMessage,err.message||"Giriş uğursuz oldu.","error")}finally{button.disabled=false;button.textContent="Daxil ol"}});
-document.getElementById("forgot-password-button").addEventListener("click",()=>{document.getElementById("recovery-email").value=document.getElementById("email").value.trim();showRecoveryRequest()});
-document.getElementById("back-to-login-button").addEventListener("click",()=>{showLoginForm();authMessage.classList.add("hidden")});
 document.getElementById("recovery-request-form").addEventListener("submit",async e=>{e.preventDefault();if(!supabase){notice(authMessage,"Supabase bağlantısı qurulmayıb. Bərpa sorğusu göndərilə bilmədi.","error");return;}const button=document.getElementById("recovery-send-button");button.disabled=true;button.textContent="Göndərilir...";try{const email=document.getElementById("recovery-email").value.trim();const redirectTo=window.location.origin+window.location.pathname;const {error}=await supabase.auth.resetPasswordForEmail(email,{redirectTo});if(error)throw error;notice(authMessage,"Əgər bu e-poçt ünvanı qeydiyyatdan keçibsə, şifrə yeniləmə linki göndərildi. Gələnlər və spam qovluğunu yoxla.","success")}catch(err){notice(authMessage,err.message||"Bərpa məktubu göndərilmədi.","error")}finally{button.disabled=false;button.textContent="Bərpa linki göndər"}});
 document.getElementById("recovery-update-form").addEventListener("submit",async e=>{e.preventDefault();if(!supabase){notice(authMessage,"Supabase bağlantısı qurulmayıb. Şifrə yenilənə bilmədi.","error");return;}const password=document.getElementById("new-password").value,confirmation=document.getElementById("confirm-password").value;if(password.length<8){notice(authMessage,"Şifrə ən azı 8 simvol olmalıdır.","error");return}if(password!==confirmation){notice(authMessage,"Şifrələr uyğun gəlmir.","error");return}const button=document.getElementById("recovery-update-button");button.disabled=true;button.textContent="Yenilənir...";try{const {error}=await supabase.auth.updateUser({password});if(error)throw error;await supabase.auth.signOut();history.replaceState(null,"",window.location.pathname);showLoginForm();notice(authMessage,"Şifrə uğurla yeniləndi. İndi yeni şifrə ilə daxil ola bilərsən.","success");document.getElementById("new-password").value="";document.getElementById("confirm-password").value=""}catch(err){notice(authMessage,err.message||"Şifrə yenilənmədi. Bərpa linkinin müddəti bitmiş ola bilər.","error")}finally{button.disabled=false;button.textContent="Şifrəni yenilə"}});
 document.getElementById("logout-button").addEventListener("click",async()=>{if(supabase)await supabase.auth.signOut()});
