@@ -19,6 +19,9 @@ import urllib.request
 from trendyol.api import product_details
 
 SHORT_LINK_HOSTS = ("ty.gl",)
+# Trendyol short links hop through Adjust's tracking domain before reaching Trendyol.
+# Only these two domain families are ever requested while expanding a link.
+FOLLOWABLE_REDIRECT_HOSTS = ("ty.gl", "adj.st")
 REDIRECT_CODES = {301, 302, 303, 307, 308}
 MAX_SHORT_LINK_HOPS = 5
 USER_AGENT = "Mozilla/5.0 (compatible; TrendyolPriceTracker/1.0)"
@@ -100,12 +103,12 @@ _OPENER = urllib.request.build_opener(_NoRedirect)
 
 
 def _is_short_link_host(host: str) -> bool:
-    return any(host == h or host.endswith("." + h) for h in SHORT_LINK_HOSTS)
+    return any(host == h or host.endswith("." + h) for h in FOLLOWABLE_REDIRECT_HOSTS)
 
 
 def _follow_short_link_once(url: str) -> str:
-    """One hop of a ty.gl short link: the Location it redirects to. Only ever called
-    for a ty.gl URL, so no other host is contacted."""
+    """One hop of a short link: the Location it redirects to. Only ever called for a
+    FOLLOWABLE_REDIRECT_HOSTS URL, so no other host is contacted."""
     req = urllib.request.Request(url, headers={"User-Agent": USER_AGENT}, method="GET")
     try:
         with _OPENER.open(req, timeout=30):

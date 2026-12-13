@@ -74,6 +74,29 @@ def test_short_link_chain_is_followed_hop_by_hop(monkeypatch):
     assert bridge.resolve_product_id("https://ty.gl/a") == "555555"
 
 
+def test_short_link_chain_through_adjust_tracker_resolves(monkeypatch):
+    # Real chain seen in production: ty.gl -> Adjust tracker -> Trendyol product.
+    hops = {
+        "https://ty.gl/a": "https://p8zh.adj.st/?redirect=x",
+        "https://p8zh.adj.st/?redirect=x": "https://www.trendyol.com/brand/product-p-777777",
+    }
+    monkeypatch.setattr(bridge, "_follow_short_link_once", lambda url: hops[url])
+    assert bridge.resolve_product_id("https://ty.gl/a") == "777777"
+
+
+def test_short_link_to_unknown_host_is_never_fetched(monkeypatch):
+    fetched = []
+
+    def fake_follow(url):
+        fetched.append(url)
+        return "https://evil.example/steal"
+
+    monkeypatch.setattr(bridge, "_follow_short_link_once", fake_follow)
+    with pytest.raises(RuntimeError, match="did not resolve to Trendyol"):
+        bridge.resolve_product_id("https://ty.gl/a")
+    assert fetched == ["https://ty.gl/a"]
+
+
 def test_short_link_loop_is_bounded(monkeypatch):
     monkeypatch.setattr(bridge, "_follow_short_link_once", lambda url: "https://ty.gl/loop")
     with pytest.raises(RuntimeError, match="Too many redirects"):
