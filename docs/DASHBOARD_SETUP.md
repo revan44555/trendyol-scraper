@@ -93,6 +93,9 @@ GitHub repository → **Settings → Secrets and variables → Actions** bölmə
 - `SUPABASE_URL`
 - `SUPABASE_SERVICE_ROLE_KEY`
 - `SCHEDULER_SECRET`
+- `SUPABASE_ACCESS_TOKEN` — Supabase account access token. Required by `.github/workflows/deploy-edge-functions.yml` to deploy both Edge Functions after a push to `master` or a manual workflow run.
+
+If `SUPABASE_ACCESS_TOKEN` is missing or lacks access to the configured project, the Edge Function deployment workflow will fail. The project reference is configured as `gmckzuwjjjqpokqygqbn` in that workflow.
 
 Workflow `.github/workflows/check-price.yml` hər 3 saatdan bir UTC vaxtı ilə saatın 17-ci dəqiqəsində işləyir. Qiymət yoxlama addımı Python scraper-i işə salır, nəticələri `bridge_check_price.py` vasitəsilə Supabase-ə ötürür. Telegram bildirişini mövcud `check-price` Edge Function göndərir.
 
