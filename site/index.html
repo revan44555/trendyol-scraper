@@ -89,6 +89,32 @@ label{font-size:13px;color:var(--muted);display:grid;gap:6px;min-width:0}
 .hero .note{color:rgba(251,251,247,.8);margin-top:10px}
 .hero .hmeta.bottom{margin-top:22px;padding-top:12px;border-top:1px solid rgba(251,251,247,.22);color:rgba(251,251,247,.78)}
 @media (min-width:760px){.hero{padding:26px 34px 26px}.hmeta{font-size:12px}.hero .mega{font-size:clamp(52px,6vw,80px)}.stage{max-width:500px}}
+
+:root{color-scheme:light;--bg:#18413b;--panel:#ffffff;--panel-2:#f3f5f1;--line:#e2e8e4;--fg:#1c3f39;--ink:#143a33;--muted:#667a74;--signal:#1f5b52;--lime:#d8f36a;--hot:#c4532f}
+.wrap{max-width:440px;background:var(--panel);min-height:100vh;overflow:hidden;padding-bottom:28px}
+@media (min-width:600px){.wrap{margin-block:24px;border-radius:28px;min-height:0}}
+.hero{background:none;color:var(--ink);border-radius:0;padding:18px 0 4px;overflow:visible;margin-top:0;text-align:center}
+.hero .eyebrow,.eyebrow{font-size:11px;letter-spacing:.16em;text-transform:uppercase;color:var(--muted);text-align:center;margin:22px 0 10px}
+.hero .mega{font-size:clamp(34px,10vw,50px);line-height:1.02;letter-spacing:-.04em;margin:0 auto;max-width:14ch;color:var(--ink)}
+.hero .tagline{color:var(--muted);font-size:14px;margin:14px auto 18px;max-width:34ch;text-align:center}
+.hero .search{background:var(--panel);border-color:var(--line)}
+.hero .note{color:var(--muted);text-align:center}
+.rail{display:flex;gap:12px;overflow-x:auto;scroll-snap-type:x mandatory;padding:4px 16px 14px;margin:0 -16px;scrollbar-width:none}
+.rail::-webkit-scrollbar{display:none}
+.tile{flex:0 0 136px;scroll-snap-align:start;min-width:0;text-decoration:none;color:var(--ink)}
+.tile-img{aspect-ratio:1;border-radius:22px;background:var(--c);display:grid;place-items:center;overflow:hidden;font-family:var(--font-display);font-size:28px;color:var(--ink);max-width:100%}
+.tile-img img{width:100%;height:100%;object-fit:cover}
+.tile-price{font-family:var(--font-mono);font-size:13px;font-weight:500;margin-top:8px;font-variant-numeric:tabular-nums}
+.tile-name{font-size:12px;color:var(--muted);white-space:nowrap;overflow:hidden;text-overflow:ellipsis;min-width:0}
+button{background:var(--lime);color:var(--ink);border-radius:999px;font-weight:600}
+.seg button{background:transparent;color:var(--muted);border-radius:8px}
+.seg button[aria-pressed="true"]{background:var(--ink);color:#fff}
+.tip{color:#fff}
+.verdict.good{background:var(--lime);border-color:var(--lime);color:var(--ink)}
+.verdict.wait{border-color:var(--hot);color:var(--hot)}
+.card{background:var(--panel)}
+.h2{color:var(--ink)}
+@media (min-width:760px){.head{grid-template-columns:1fr}.hero .mega{font-size:clamp(34px,10vw,50px)}.hero{padding:18px 0 4px}}
 </style>
 
 <div class="wrap">
@@ -178,6 +204,14 @@ async function getHistory(id, days) {
   return d ? demoHistory(d) : [];
 }
 
+const TILE_COLORS = ["#a9d8c2", "#d8f36a", "#efe9dc", "#c9e6dc", "#e6f2a8"];
+const tile = (p, i) => `
+  <a class="tile" href="#/u/${encodeURIComponent(p.id)}" style="--c:${TILE_COLORS[i % TILE_COLORS.length]}">
+    <div class="tile-img">${p.image_url ? `<img src="${esc(p.image_url)}" alt="" loading="lazy">` : `<span>${esc(String(p.title || "?").trim().charAt(0).toUpperCase())}</span>`}</div>
+    <div class="tile-price">${money(p.current_price_tl)}</div>
+    <div class="tile-name">${esc(p.title)}</div>
+  </a>`;
+
 const card = p => `
   <a class="card" href="#/u/${encodeURIComponent(p.id)}">
     <div class="thumb">${p.image_url ? `<img src="${esc(p.image_url)}" alt="" loading="lazy">` : esc(String(p.title || "?").trim().charAt(0).toUpperCase())}</div>
@@ -190,27 +224,17 @@ async function renderHome(q) {
   const my = ++renderId;
   app.innerHTML = `
     <section class="hero">
-      <div class="hmeta"><span>Fiyat radarı</span><span>Trendyol</span><span>2026</span></div>
-      <h1 class="mega">Önce bak,<br>sonra al.</h1>
-      <div class="stage" aria-hidden="true">
-        <svg viewBox="0 0 800 500" preserveAspectRatio="xMidYMid meet">
-          <ellipse cx="400" cy="436" rx="340" ry="24" fill="#000" opacity=".2"/>
-          <polygon points="110,420 690,420 735,474 65,474" fill="none" stroke="#f5c400" stroke-width="7" stroke-linejoin="round"/>
-          <polygon points="200,118 600,118 640,400 160,400" fill="#173a2a" stroke="#0c1d15" stroke-width="2"/>
-          <line x1="230" y1="170" x2="590" y2="170" stroke="#f5c400" stroke-width="3" stroke-dasharray="10 10"/>
-          <text x="590" y="160" fill="#f5c400" font-size="17" font-family="JetBrains Mono, monospace" text-anchor="end">ORT.</text>
-          <path d="M230 330H290V290H350V310H410V240H470V270H530V190H590V360H230Z" fill="#7ff0c4" fill-opacity=".1"/>
-          <path class="line" pathLength="1" d="M230 330H290V290H350V310H410V240H470V270H530V190H590" fill="none" stroke="#7ff0c4" stroke-width="8" stroke-linejoin="round" stroke-linecap="round"/>
-        </svg>
-      </div>
-      <p class="tagline">Fiyat gerçekten düştü mü? Geçmişini görün.</p>
+      <p class="eyebrow">Fiyat radarı</p>
+      <h1 class="mega">Fiyat gerçekten düştü mü?</h1>
+      <p class="tagline">Geçmiş fiyatı hemen gör. En düşük, ortalama ve en yüksek fiyat tek ekranda.</p>
       <form class="search" id="search" role="search">
         <input id="q" type="search" autocomplete="off" placeholder="Ürün ara" aria-label="Ürün ara" value="${esc(q)}">
         <button type="submit">Ara</button>
       </form>
       <p class="note">${source === "live" ? "Canlı veri" : "Örnek veri gösteriliyor. Canlı veri bağlanınca gerçek fiyatlar görünür."}</p>
-      <div class="hmeta bottom"><span>En düşük · 90 gün</span><span>Hesapsız</span></div>
     </section>
+    <p class="eyebrow">Son güncellenenler</p>
+    <div class="rail" id="rail" aria-label="Son güncellenen ürünler"></div>
     <h2 class="h2"><span>${q ? "“" + esc(q) + "” için sonuçlar" : "Ürünler"}</span><span class="muted" id="count"></span></h2>
     <div class="grid" id="grid"><p class="muted">Yükleniyor…</p></div>`;
 
@@ -223,6 +247,7 @@ async function renderHome(q) {
     const items = await searchProducts(q);
     if (my !== renderId) return;
     document.querySelector("#count").textContent = items.length + " ürün";
+    document.querySelector("#rail").innerHTML = items.length ? items.slice(0, 8).map(tile).join("") : "";
     document.querySelector("#grid").innerHTML = items.length
       ? items.map(card).join("")
       : `<p class="muted">Eşleşen ürün yok. Takip başladığında ürünler burada görünür.</p>`;
