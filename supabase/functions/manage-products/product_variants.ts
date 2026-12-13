@@ -32,7 +32,7 @@ export function parseVariantOptions(payload: unknown): VariantOption[] {
         const productName = String(product.name ?? "").trim();
         const parts = [groupName, valueName, productName].filter(Boolean);
         const label = parts.length ? parts.join(" · ").slice(0, 180) : `Məhsul ${id}`;
-        const selected = Boolean(product.is_selected ?? value.is_selected);
+        const selected = Boolean(product.isSelected ?? product.is_selected ?? value.isSelected ?? value.is_selected);
         const url = variantProductUrl(id);
         if (!url) continue;
         const existing = byId.get(id);
