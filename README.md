@@ -72,10 +72,12 @@ export HOST=0.0.0.0
 export API_KEY='uzun-təsadüfi-və-məxfi-açar'
 export RATE_LIMIT_REQUESTS=60
 export RATE_LIMIT_WINDOW_SECONDS=60
+# Optional: configure the same managed Redis URL on every API replica.
+export RATE_LIMIT_REDIS_URL='rediss://default:password@redis.example:6379'
 python run.py
 ```
 
-`API_KEY` dəyərini source control-a, README-yə, HTML/JavaScript-ə və ya client-side tətbiqə yerləşdirməyin. Onu yalnız server mühit dəyişəni və ya secret manager vasitəsilə ötürün. Rate limiter prosesdaxilidir və bir server instansiyası üçün nəzərdə tutulub; çoxinstansiyalı deployment-da reverse proxy/API gateway səviyyəsində paylaşılan rate limiting də qurulmalıdır. Proxy arxasında real client IP-ni düzgün ötürən etibarlı proxy konfiqurasiyası tələb olunur.
+`API_KEY` və `RATE_LIMIT_REDIS_URL` dəyərlərini source control-a, README-yə, HTML/JavaScript-ə və ya client-side tətbiqə yerləşdirməyin; onları yalnız server mühit dəyişəni və ya secret manager vasitəsilə ötürün. `RATE_LIMIT_REDIS_URL` verilmədikdə limiter prosesdaxili rolling window istifadə edir və yalnız bir instansiya üçün uyğundur. Çoxinstansiyalı deployment-da bütün instansiyalara eyni managed Redis URL verin: limit Redis Lua skripti ilə atomik və instansiyalar arasında ortaq tətbiq olunur. Redis konfiqurasiya edilib əlçatmaz olduqda API təhlükəsizlik üçün local limiter-ə səssiz keçmir, qorunan sorğuları HTTP 503 ilə dayandırır. Redis açarı daxilində IP ünvanı hash-lənir. Proxy arxasında real client IP-ni düzgün ötürən etibarlı proxy konfiqurasiyası tələb olunur.
 
 Sağlamlıq yoxlaması autentifikasiyasızdır:
 
