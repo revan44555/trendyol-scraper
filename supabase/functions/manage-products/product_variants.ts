@@ -2,6 +2,7 @@ export interface VariantOption {
   product_id: string;
   label: string;
   selected: boolean;
+  url: string;
 }
 
 function asRecord(value: unknown): Record<string, unknown> {
@@ -32,12 +33,14 @@ export function parseVariantOptions(payload: unknown): VariantOption[] {
         const parts = [groupName, valueName, productName].filter(Boolean);
         const label = parts.length ? parts.join(" · ").slice(0, 180) : `Məhsul ${id}`;
         const selected = Boolean(product.is_selected ?? value.is_selected);
+        const url = variantProductUrl(id);
+        if (!url) continue;
         const existing = byId.get(id);
         if (existing) {
           existing.selected ||= selected;
           continue;
         }
-        byId.set(id, { product_id: id, label, selected });
+        byId.set(id, { product_id: id, label, selected, url });
       }
     }
   }
