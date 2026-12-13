@@ -133,7 +133,7 @@ GitHub repository → **Settings → Secrets and variables → Actions** bölmə
 - `SUPABASE_URL`
 - `SUPABASE_SERVICE_ROLE_KEY`
 - `SCHEDULER_SECRET`
-- `SUPABASE_ACCESS_TOKEN` — Supabase account access token. Required by `.github/workflows/deploy-edge-functions.yml` to deploy both Edge Functions after a push to `master` or a manual workflow run.
+- `SUPABASE_ACCESS_TOKEN` — Supabase account access token. Required by `.github/workflows/deploy-edge-functions.yml` to deploy the `check-price`, `manage-products` and `telegram-link` Edge Functions when function source/configuration changes are pushed to `master`, or when the workflow is started manually.
 
 If `SUPABASE_ACCESS_TOKEN` is missing or lacks access to the configured project, the Edge Function deployment workflow will fail. The project reference is configured as `gmckzuwjjjqpokqygqbn` in that workflow.
 
