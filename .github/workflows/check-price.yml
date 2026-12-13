@@ -28,6 +28,7 @@ on:
       - "requirements.txt"
       - "bridge_check_price.py"
       - "trendyol/**"
+      - "scraper_utils/**"
       - "tests/**"
       - "*.py"
   workflow_dispatch:
