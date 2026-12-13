@@ -199,7 +199,7 @@ async function fetchProduct(rawUrl: string) {
     const offer = rawOffer as Record<string, unknown>;
     const merchantId = String(offer.id ?? "").trim();
     const price = offerPrice(offer);
-    if (!/^\\d{1,20}$/.test(merchantId) || /^0+$/.test(merchantId) || price === null || price <= 0) continue;
+    if (!/^\d{1,20}$/.test(merchantId) || /^0+$/.test(merchantId) || price === null || price <= 0) continue;
     sellerOffers.push({
       merchant_id: merchantId,
       merchant_name: String(offer.name || "Satıcı").trim().slice(0, 160),
