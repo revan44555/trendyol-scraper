@@ -177,3 +177,46 @@ def test_missing_scheduler_secret_stops_before_any_request(monkeypatch):
     monkeypatch.setattr(bridge, "request_json", lambda *a, **k: pytest.fail("no request should be made"))
     with pytest.raises(RuntimeError, match="SCHEDULER_SECRET"):
         bridge.main()
+
+
+# ---- Supabase pagination -------------------------------------------------------------
+
+def test_fetch_tracked_products_reads_all_postgrest_pages(monkeypatch):
+    pages = [
+        [{"id": "a"}, {"id": "b"}],
+        [{"id": "c"}, {"id": "d"}],
+        [{"id": "e"}],
+    ]
+    requested_ranges = []
+
+    def fake_request_json(url, *, method="GET", headers=None, body=None):
+        requested_ranges.append(headers["Range"])
+        return 200, pages[len(requested_ranges) - 1]
+
+    monkeypatch.setattr(bridge, "request_json", fake_request_json)
+    products = bridge.fetch_tracked_products(
+        "https://example.supabase.co",
+        {"apikey": "key"},
+        page_size=2,
+    )
+
+    assert [product["id"] for product in products] == ["a", "b", "c", "d", "e"]
+    assert requested_ranges == ["0-1", "2-3", "4-5"]
+
+
+def test_fetch_tracked_products_stops_on_empty_first_page(monkeypatch):
+    calls = []
+
+    def fake_request_json(url, *, method="GET", headers=None, body=None):
+        calls.append(headers["Range"])
+        return 200, []
+
+    monkeypatch.setattr(bridge, "request_json", fake_request_json)
+    assert bridge.fetch_tracked_products("https://example.supabase.co", {}, page_size=2) == []
+    assert calls == ["0-1"]
+
+
+@pytest.mark.parametrize("page_size", [0, -1, 1001, 1.5])
+def test_fetch_tracked_products_rejects_invalid_page_size(page_size):
+    with pytest.raises(ValueError, match="page_size"):
+        bridge.fetch_tracked_products("https://example.supabase.co", {}, page_size=page_size)
