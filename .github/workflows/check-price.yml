@@ -87,6 +87,7 @@ jobs:
           deno test supabase/functions/check-price/rules_test.ts
           deno test supabase/functions/manage-products/product_url_test.ts
           deno test supabase/functions/manage-products/product_variants_test.ts
+          deno test supabase/functions/manage-products/product_variants_test.ts
 
       - name: Validate dashboard JavaScript
         run: |
