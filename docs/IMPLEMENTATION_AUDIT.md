@@ -2,143 +2,133 @@
 
 **Yenilənmə tarixi:** 2026-12-13  
 **Repo:** `revan44555/trendyol-scraper`  
-**Əhatə:** repozitoriyada görünən kod, migration-lar və workflow. Supabase/Telegram canlı konfiqurasiyası ayrıca yoxlanmalıdır.
+**Əhatə:** `master` kodu, Supabase production sxemi və Edge Function statusu. Telegram webhook-un faktiki istiqaməti və GitHub Actions icra tarixçəsi ayrıca qeyd olunur.
 
 ## 1. Qısa nəticə
 
-Repo artıq yalnız ümumi Trendyol scraper deyil. İki əlaqəli funksional hissə var:
+Layihə iki əsas hissədən ibarətdir:
 
-1. 14 endpoint-li Python Trendyol scraper API.
+1. Python əsaslı Trendyol scraper API-si.
 2. Supabase, GitHub Actions, Telegram və GitHub Pages dashboard-u ilə qiymət izləmə sistemi.
 
-Dashboard-un aktiv giriş faylı `docs/index.html`-dir. `dashboard/index.html` adlı köhnə statik prototip bu təmizləmə branch-ində silinib; `dashboard/README.md` yalnız aktiv yayımın `docs/` qovluğundan edildiyini izah edir.
+Aktiv dashboard `docs/index.html` faylıdır və GitHub Pages `docs/` qovluğundan yayımlanır. `dashboard/` qovluğu aktiv frontend deyil.
 
-## 2. Komponent inventarı
+## 2. Komponentlər
 
-| Komponent | Cari rolu | Kod sübutu |
-|---|---|---|
-| Python scraper | Məhsul, axtarış, rəy, sual, variant, mağaza, kateqoriya və reytinq məlumatı | `trendyol/`, `routes.py` |
-| Lokal HTTP API | Scraper funksiyalarını HTTP endpoint kimi təqdim edir | `run.py`, `routes.py` |
-| Qiymət yoxlama körpüsü | Trendyol qiymətini alıb Supabase Edge Function-a ötürür | `bridge_check_price.py` |
-| Planlı iş | Hər 3 saatdan bir qiymət yoxlaması; CI və Pages deploy | `.github/workflows/check-price.yml` |
-| Supabase qiymət funksiyası | Tarixçə, qiymət müqayisəsi və Telegram bildirişi | `supabase/functions/check-price/index.ts` |
-| Supabase məhsul funksiyası | Auth yoxlaması ilə preview/create/update/delete | `supabase/functions/manage-products/index.ts` |
-| Database dəyişiklikləri | Qiymət tarixçəsi, RLS və məhsul metadata-sı | `supabase/migrations/` |
-| Aktiv dashboard | Auth, məhsullar, qiymət tarixçəsi və məhsul idarəsi | `docs/index.html` |
-| Testlər | Python scraper və bridge testləri | `tests/`, `trendyol/test_*.py`, `scraper_utils/test_*.py` |
+| Komponent | Cari imkanlar |
+|---|---|
+| Python scraper | Məhsul detalları, axtarış, rəylər, suallar, variantlar, oxşar məhsullar, mağaza, kateqoriya və reytinq endpoint-ləri |
+| Scraper HTTP API | `routes.py`, `run.py`, `main.py` |
+| Qiymət yoxlama körpüsü | `bridge_check_price.py`; izlənən məhsulları Supabase-dən oxuyur, Trendyol qiymətini alır və `check-price` funksiyasına ötürür |
+| Dashboard | Auth, məhsul preview, satıcı/variant seçimi, hədəf qiymət, tarixçə, analitika və Telegram hesab bağlantısı |
+| Məhsul Edge Function | `manage-products`; istifadəçi JWT-si ilə preview/create/update/delete və Telegram link idarəsi |
+| Qiymət Edge Function | `check-price`; qiymət tarixçəsi, hədəf qiymət qaydaları və bildiriş outbox-u |
+| Telegram link Edge Function | `telegram-link`; private-chat `/start` challenge təsdiqi |
+| Database | Məhsullar, qiymət tarixçəsi, Telegram əlaqələri və bildiriş outbox-u |
+| CI/CD | Python/Deno/dashboard yoxlamaları, Pages deploy və Edge Function deploy |
 
-## 3. Məlumat axını
+## 3. Məhsul, satıcı və variant izləmə
 
-### Planlı qiymət yoxlaması
+### Satıcı seçimi
 
-1. GitHub Actions `bridge_check_price.py` skriptini işə salır.
-2. Körpü Supabase-dən izlənən məhsulları oxuyur.
-3. Python scraper Trendyol TR məhsul səhifəsindən cari qiyməti alır.
-4. Qiymət və məhsul identifikatoru `check-price` Edge Function-a ötürülür.
-5. Function `price_history` cədvəlinə müşahidəni yazır.
-6. Hədəf qiymət və ya minimum 3% dəyişiklik şərti ödənirsə Telegram mesajı göndərir.
-7. Telegram mesajı qəbul edildikdən sonra cari qiymət və bildiriş vəziyyəti yenilənir.
+- Dashboard məhsul preview zamanı Trendyol-un mövcud satıcı təkliflərini göstərir.
+- Seçilmiş satıcının `merchant_id` və `merchant_name` dəyərləri `tracked_products` cədvəlində saxlanılır.
+- Eyni Trendyol məhsulu fərqli satıcılarla ayrıca izlənə bilər.
+- Legacy satıcı seçimi olmayan sətirlər üçün ayrıca partial unique index saxlanılır.
+- Planlı yoxlama zamanı `bridge_check_price.py` məhz izlənən `merchant_id` təklifinin qiymətini seçir; satıcı qiyməti tapılmadıqda başqa satıcının qiymətinə səssiz keçid etmir.
 
-### Dashboard məhsul idarəsi
+### Ölçü/rəng variantı
 
-1. İstifadəçi Supabase Auth ilə daxil olur.
-2. Dashboard RLS ilə yalnız həmin istifadəçiyə aid məhsul və tarixçəni oxuyur.
-3. Məhsul preview/create/update/delete əməliyyatları `manage-products` Edge Function-a göndərilir.
-4. Function JWT-dən istifadəçinin ID-sini təsdiqləyir və yazma əməliyyatlarını həmin istifadəçinin sətirləri ilə məhdudlaşdırır.
+- `manage-products` preview zamanı Trendyol slicing-attributes endpoint-indən variantları alır.
+- Dashboard seçilmiş variantın öz Trendyol məhsul URL-ni açır.
+- Variant ayrıca Trendyol məhsul ID-si kimi saxlanılır; sxemdə ayrıca `variant_id`/`variant_name` sütunu yoxdur.
+- Buna görə variant izləmə faktiki məhsul ID-si üzərindən işləyir; variantın ayrıca atribut tarixçəsi saxlanılmır.
 
-## 4. Scraper əhatəsi
+## 4. TRY/AZN məzənnəsi
 
-`routes.py` 14 GET endpoint-i qeyd edir:
+- Dashboard TRY→AZN gündəlik istinad məzənnəsini `open.er-api.com/v6/latest/TRY` mənbəyindən alır.
+- Cavabın `base_code`, `result`, yenilənmə vaxtları və AZN dəyəri yoxlanılır.
+- Brauzerdə local cache istifadə olunur; maksimum qəbul edilən yaş 72 saatdır.
+- Şəbəkə xətasında etibarlı cache varsa köhnə olduğu göstərilməklə istifadə edilir; cache yoxdursa AZN dəyəri göstərilmir.
+- Məhsul qiymətinin əsas saxlanması və müqayisəsi TRY ilədir. Məzənnə AZN qarşılığını göstərmək üçündür.
 
-- Məhsul: details, search, reviews, questions, variants, similar.
-- Kateqoriya: list, products.
-- Brend: products.
-- Mağaza: details, products, reviews.
-- Reytinq: categories, products.
+## 5. Bildiriş outbox-u
 
-Endpoint-lər həm `/path`, həm də `/trendyol/path` prefiksi ilə mount edilir. Scraper API lokal olaraq `python run.py` ilə başladılır; `PORT` və `TRENDYOL_PROXY` konfiqurasiya dəyişənləri mövcuddur.
+Migration `202612130005_notification_outbox.sql` aşağıdakı mexanizmi yaradır:
 
-## 5. Database və giriş nəzarəti
+- `event_key` unikal açarı ilə dublikat event-in təkrar insert edilməsinin qarşısı alınır.
+- `record_price_observation` qiymət müşahidəsi, tarixçə, məhsul snapshot-u və bildiriş event-ini atomik yazır.
+- `claim_notification_outbox` event-i atomik olaraq `sending` statusuna keçirir və iki dəqiqəlik lease verir.
+- Telegram göndərişi uğursuz olarsa event yenidən `pending` edilir.
+- Telegram uğurlu göndərildikdən sonra status `sent` edilir.
 
-Migration-lar:
+**Çatdırılma zəmanəti:** Telegram Bot API idempotency key təqdim etmədiyindən göndəriş uğurlu olduqdan sonra DB-də `sent` statusunun yazılması uğursuz olarsa təkrar mesaj ehtimalı qalır. Bu mexanizm exactly-once deyil, at-least-once yanaşmasıdır.
 
-- `202612130001_price_history.sql`: `price_history` cədvəli və indeks.
-- `202612130002_secure_dashboard_read_access.sql`: `tracked_products.user_id`, tarixçə foreign key/RLS və authenticated read icazələri.
-- `202612130003_product_management.sql`: `image_url`, `trendyol_product_id`, sahiblik indeksləri və istifadəçi üzrə dublikatı bloklayan unique index.
+## 6. Telegram bağlantısı və production vəziyyəti
 
-Əsas `tracked_products` cədvəlinin başlanğıc sxemi bu repoda yaradılmır; o, mövcud Supabase layihəsində əvvəlcədən mövcud olan cədvəldir. Migration-lar mövcud məlumatı silmək üçün nəzərdə tutulmayıb.
+- Dashboard hər istifadəçi üçün təsadüfi challenge yaradır; DB-də challenge-in SHA-256 hash-i və 10 dəqiqəlik bitmə vaxtı saxlanılır.
+- `telegram-link` yalnız private chat, dəqiq `/start` əmri, düzgün challenge və sender/chat ID uyğunluğunu qəbul edir.
+- User-owned məhsulların bildirişləri yalnız həmin istifadəçinin təsdiqlənmiş Telegram chat ID-sinə göndərilməlidir.
+- Köhnə, user-ə bağlanmamış sətirlər legacy `TELEGRAM_CHAT_ID` konfiqurasiyasından istifadə edə bilər.
 
-**İstifadəçi tərəfindən əvvəlki söhbətdə bildirilən, lakin bu audit zamanı canlı Supabase-ə qoşularaq müstəqil təsdiqlənməyən addımlar:** migration 002 və 003-ün icrası, Auth istifadəçisinin yaradılması və `manage-products` deploy-u. Canlı vəziyyət Supabase panelində yoxlanmalıdır.
+**Canlı yoxlamanın nəticəsi (son 24 saatlıq log sorğusu):**
+- `check-price`: 54 request.
+- Legacy `telegram-webhook`: 11 request.
+- Yeni `telegram-link`: 0 request.
 
-## 6. Telegram bildirişləri
+Bu müşahidə yeni `telegram-link` funksiyasının deploy edildiyini, lakin Telegram bot webhook-unun hələ yeni endpoint-ə yönəldildiyinin təsdiqlənmədiyini göstərir. Webhook-u dəyişməkdən əvvəl legacy bot komandalarının (`/add`, `/list`, `/remove`) davranışı və istifadəçi axını ayrıca miqrasiya edilməlidir. Bot tokenini chat-də paylaşmaq olmaz; yalnız Supabase secrets-də saxlanmalıdır.
 
-`check-price` Edge Function server secrets-dən istifadə edir:
+## 7. Supabase production yoxlaması
 
-- `SUPABASE_URL`
-- `SUPABASE_SERVICE_ROLE_KEY`
-- `TELEGRAM_BOT_TOKEN`
-- `TELEGRAM_CHAT_ID`
+Layihə: `gmckzuwjjjqpokqygqbn`  
+Status: `ACTIVE_HEALTHY`
 
-Telegram göndərişi uğursuz olarsa, cari qiymətin DB update-i baş vermir və növbəti yoxlamada yenidən cəhd imkanı qalır. Telegram mesajı uğurla qəbul edildikdən sonra DB update uğursuz olarsa, eyni bildirişin təkrarlanması mümkündür. Daha güclü çatdırılma zəmanəti üçün gələcəkdə outbox/idempotency mexanizmi nəzərdən keçirilməlidir.
+Production-da görünən migration-lar:
+- `202612120000_tracked_products_base`
+- `202612130001_price_history`
+- `202612130002_secure_dashboard_read_access`
+- `202612130003_product_management`
+- `202612130004_telegram_user_links`
+- `202612130005_notification_outbox`
+- `202612130006_alternate_seller_tracking`
+- `202612130007_cleanup_supabase_index_advisories`
 
-Hazırkı Telegram konfiqurasiyası bir `TELEGRAM_CHAT_ID` istifadə edir; bu, fərdi Telegram əlaqəsi olan tam multi-user bildiriş sistemindən fərqlidir.
+Aktiv Edge Function-lar:
+- `check-price`: version 23.
+- `manage-products`: version 20.
+- `telegram-link`: version 12.
+- `telegram-webhook`: version 3 (legacy).
 
-## 7. Məlum məhdudiyyətlər və texniki risklər
+Audit zamanı database-dən alınan müşahidə:
+- `tracked_products`: 1 sətir.
+- `price_history`: 5 sətir.
+- `notification_outbox`: 0 sətir.
+- Satıcı sütunları: `merchant_id`, `merchant_name`.
+- `price_history` üçün primary key və `(product_id, recorded_at DESC)` indeksi mövcuddur.
+- Outbox üçün event key, primary key, pending-product və user foreign-key indeksləri mövcuddur.
 
-### Məhsul məlumatının çıxarılması iki ayrı yolla aparılır
+Bu saylar audit anındakı snapshot-dır; daimi göstərici deyil.
 
-- Planlı qiymət yoxlaması Python scraper modulundan istifadə edir.
-- Dashboard preview/create Edge Function Trendyol HTML-indəki `__envoy__SHARED_PROPS` məlumatını ayrıca parse edir.
+## 8. GitHub Actions və deploy
 
-Bu iki mexanizm hazırda eyni parser-i paylaşmır. Trendyol səhifə strukturu dəyişərsə, preview və planlı yoxlama fərqli vaxtlarda sıradan çıxa bilər. Gələcəkdə parser-lərin vahidləşdirilməsi nəzərdən keçirilməlidir; Edge Function-dan qorunmayan daxili API açmaqla bunu həll etmək olmaz.
+Repo-da aktiv workflow-lar:
+- `.github/workflows/check-price.yml`: Python compile/test, Deno type-check/test, dashboard JS syntax yoxlaması; schedule, push, PR və manual trigger.
+- `.github/workflows/deploy-edge-functions.yml`: yalnız Supabase function/config/workflow dəyişiklikləri master-ə push ediləndə Edge Function deploy-u; manual trigger də var.
 
-### Məhsul preview əhatəsi
+Deploy üçün GitHub repository secret `SUPABASE_ACCESS_TOKEN` tələb olunur. Qiymət yoxlaması üçün `SUPABASE_URL`, `SUPABASE_SERVICE_ROLE_KEY` və `SCHEDULER_SECRET` tələb olunur.
 
-- Türkiyə Trendyol səhifəsindəki əsas/winning offer qiyməti götürülür.
-- TRY/TL qiymətləri izlənir.
-- Ölçü/rəng variantı və alternativ satıcı təklifi seçimi yoxdur.
-- AZN qarşılığı məhsulun saxlanmış məzənnəsi ilə hesablanır; ilkin dəyər 0.05 AZN/TRY-dir və canlı FX məzənnəsi deyil.
+**Audit məhdudiyyəti:** audit sorğusu zamanı GitHub API master üçün workflow run qaytarmadı və son master commit-i üçün status check siyahısı boş idi. Buna görə workflow fayllarının aktiv olması son master build-inin uğurla icra olunduğunun sübutu deyil. PR-larda əvvəlki CI nəticələri ayrıca run tarixçəsindən yoxlanmalıdır.
 
-### Scheduler və bildirişlər
+## 9. Qalan risklər və manual addımlar
 
-- Cron hər 3 saatdan bir nəzərdə tutulub; GitHub Actions gecikməsi və ya buraxılmış icra mümkündür.
-- Outbox yoxdur; Telegram uğurundan sonra DB update xətası təkrar bildiriş yarada bilər.
-- Son uğurlu yoxlama vaxtı, retry statistikası və scraper xətalarının ayrıca monitorinqi gələcək təkmilləşdirmədir.
+- [ ] Telegram bot webhook-u təhlükəsiz şəkildə `telegram-link` endpoint-inə miqrasiya etmək; legacy komandaların itirilmədiyini yoxlamaq.
+- [ ] İki ayrı Telegram hesabı ilə user-specific link və bildiriş testini tamamlamaq.
+- [ ] Real Trendyol məhsulunda əsas təklif, alternativ satıcı, ölçü/rəng variantı və qiymət dəyişməsi axınını sınaqdan keçirmək.
+- [ ] GitHub Actions master workflow run-larının faktiki işlədiyini və deploy secret-lərinin mövcudluğunu təsdiqləmək.
+- [ ] `master` branch protection və required status checks qurmaq. Branch siyahısında `master` protected görünmür; audit inteqrasiyasının branch-protection endpoint-ə admin icazəsi yoxdur.
+- [ ] Supabase Auth üçün Leaked Password Protection xəbərdarlığını paneldə aradan qaldırmaq.
+- [ ] Production-da scheduler-in real icrasını, outbox retry davranışını və Telegram çatdırılmasını monitorinq etmək.
 
-## 8. Təhlükəsizlik yoxlama siyahısı
+## 10. Yekun qiymətləndirmə
 
-- [ ] Supabase service-role secret yalnız GitHub Actions/Supabase server secrets-dədir.
-- [ ] Telegram bot tokeni yalnız Supabase Function secrets-dədir.
-- [ ] Dashboard-da yalnız Project URL və publishable/anon key mövcuddur.
-- [ ] `manage-products` üçün JWT verification aktivdir.
-- [ ] `check-price` `x-scheduler-secret` başlığı olmadan 401 qaytarır və `SCHEDULER_SECRET` Supabase secrets-dədir (`supabase/config.toml` ilə JWT ayarı kodda sənədləşdirilib).
-- [ ] Şifrə bərpası: Site URL və Redirect URLs `https://revan44555.github.io/trendyol-scraper/` olaraq təyin olunub, SMTP konfiqurasiya edilib (bax: DASHBOARD_SETUP.md §9).
-- [ ] RLS yalnız istifadəçinin öz məhsul və tarixçəsini oxumasına icazə verir.
-- [ ] Browser-dən cədvəllərə birbaşa insert/update/delete icazəsi verilmir.
-- [ ] Başqa istifadəçiyə aid məhsul ID-si ilə update/delete uğursuz olur.
-- [ ] Heç bir secret commit və ya build artefaktına daxil edilməyib.
-
-## 9. CI nəyi təsdiqləyir və nəyi təsdiqləmir
-
-Workflow aşağıdakı avtomatik yoxlamaları aparır:
-
-- Python compileall və pytest.
-- Supabase Edge Function TypeScript yoxlaması.
-- Dashboard inline JavaScript sintaksis yoxlaması.
-- GitHub Pages deploy.
-
-Bunlar real Trendyol məhsul preview-unun, deploy olunmuş Edge Function secrets-lərinin, Supabase RLS-nin və Telegram çatdırılmasının canlı işlədiyini öz-özlüyündə sübut etmir. Bu hissələr ayrıca inteqrasiya testi tələb edir.
-
-## 10. Təmizləmə sərhədi
-
-Bu layihə təmizlənərkən qorunmalı komponentlər:
-
-- `trendyol/` və `scraper_utils/` scraper mühərriki;
-- `routes.py`, `run.py`, `main.py`;
-- `bridge_check_price.py`;
-- mövcud `check-price` Edge Function və Telegram bildiriş məntiqi;
-- Supabase cədvəlləri və migration-lar;
-- GitHub Actions schedule və Pages deploy;
-- orijinal MIT lisenziyasının müəlliflik bildirişi.
-
-Köhnə sahibə aid reklam/əlaqə məlumatları layihə sənədlərindən çıxarılır; scraper-in mənşəyini və lisenziya öhdəliklərini göstərən hüquqi bildirişlər saxlanılır.
+Kod, migration-lar və Edge Function deploy-ları bir-biri ilə böyük ölçüdə uyğun görünür. Lakin **production inteqrasiyasının tam işlədiyi hələ təsdiqlənməyib**: yeni Telegram webhook trafik almır, son master CI run/status məlumatı görünmür və real məhsul/iki-hesab sınaqları aparılmayıb. Bu səbəbdən layihəni “tam hazırdır” kimi qiymətləndirmək düzgün deyil.
