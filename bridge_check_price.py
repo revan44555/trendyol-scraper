@@ -48,6 +48,42 @@ def request_json(url: str, *, method: str = "GET", headers=None, body=None):
         raise RuntimeError(f"Network error: {exc.reason}") from None
 
 
+def fetch_tracked_products(supabase_url: str, headers: dict, page_size: int = 500) -> list:
+    """Fetch every tracked product in bounded PostgREST ranges.
+
+    PostgREST commonly caps a response at 1,000 rows. Explicit Range headers
+    prevent larger watchlists from being silently truncated by that server cap.
+    Ordering by the unique product ID keeps page boundaries deterministic.
+    """
+    if not isinstance(page_size, int) or page_size < 1 or page_size > 1000:
+        raise ValueError("page_size must be between 1 and 1000")
+
+    query = urllib.parse.urlencode({
+        "select": "id,title,url",
+        "url": "not.is.null",
+        "order": "id.asc",
+    })
+    products_url = f"{supabase_url}/rest/v1/tracked_products?{query}"
+    products = []
+    offset = 0
+
+    while True:
+        page_headers = {
+            **headers,
+            "Range-Unit": "items",
+            "Range": f"{offset}-{offset + page_size - 1}",
+        }
+        _, page = request_json(products_url, headers=page_headers)
+        if not isinstance(page, list):
+            raise RuntimeError("Supabase did not return a product list.")
+        products.extend(page)
+        if len(page) < page_size:
+            break
+        offset += page_size
+
+    return products
+
+
 def log_ref(product_id: str) -> str:
     """A short, non-reversible reference for log lines. Full UUIDs must not appear in
     CI logs: the repository is public and its Actions logs are readable by anyone."""
@@ -150,16 +186,8 @@ def main() -> int:
         "Authorization": f"Bearer {service_key}",
         "Accept": "application/json",
     }
-    query = urllib.parse.urlencode({
-        "select": "id,title,url",
-        "url": "not.is.null",
-        "order": "id.asc",
-    })
-    products_url = f"{supabase_url}/rest/v1/tracked_products?{query}"
-    _, products = request_json(products_url, headers=headers)
+    products = fetch_tracked_products(supabase_url, headers)
 
-    if not isinstance(products, list):
-        raise RuntimeError("Supabase did not return a product list.")
     if not products:
         print("No tracked products with a URL were found.")
         return 0
