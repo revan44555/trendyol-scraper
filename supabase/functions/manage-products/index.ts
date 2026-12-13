@@ -41,6 +41,41 @@ function validateProductUrl(raw: string): { url: string; productId: string } {
   return { url: parsed.toString(), productId: match[1] };
 }
 
+async function resolveProductUrl(raw: string): Promise<{ url: string; productId: string }> {
+  let parsed: URL;
+  try {
+    parsed = new URL(raw.trim());
+  } catch {
+    throw new Error("Düzgün Trendyol məhsul linki daxil edin.");
+  }
+  const host = parsed.hostname.toLowerCase();
+  if (parsed.protocol !== "https:") {
+    throw new Error("Yalnız HTTPS Trendyol məhsul linkləri qəbul edilir.");
+  }
+  if (host === "ty.gl" || host.endsWith(".ty.gl")) {
+    let target = parsed.toString();
+    for (let hop = 0; hop < 5; hop++) {
+      const current = new URL(target);
+      const currentHost = current.hostname.toLowerCase();
+      if (!(currentHost === "ty.gl" || currentHost.endsWith(".ty.gl") || isTrendyolHost(currentHost))) {
+        throw new Error("Qısa link etibarlı Trendyol ünvanına yönləndirmir.");
+      }
+      if (isTrendyolHost(currentHost)) return validateProductUrl(target);
+      const response = await fetch(target, {
+        redirect: "manual",
+        headers: { "User-Agent": "Mozilla/5.0 (compatible; TrendyolPriceTracker/1.0)" },
+      });
+      const location = response.headers.get("location");
+      if (![301, 302, 303, 307, 308].includes(response.status) || !location) {
+        throw new Error("Trendyol qısa linki açıla bilmədi.");
+      }
+      target = new URL(location, target).toString();
+    }
+    throw new Error("Trendyol qısa linkində həddindən artıq yönləndirmə var.");
+  }
+  return validateProductUrl(raw);
+}
+
 function extractSharedProps(html: string) {
   const marker = 'window["__envoy__SHARED_PROPS"]=';
   const start = html.indexOf(marker);
@@ -99,7 +134,7 @@ function imageUrl(value: unknown): string | null {
 }
 
 async function fetchProduct(rawUrl: string) {
-  const initial = validateProductUrl(rawUrl);
+  const initial = await resolveProductUrl(rawUrl);
   let target = initial.url;
   let response: Response | null = null;
 
