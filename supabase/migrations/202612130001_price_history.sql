@@ -12,3 +12,6 @@ create index if not exists price_history_product_recorded_idx
   on public.price_history (product_id, recorded_at desc);
 
 alter table public.price_history enable row level security;
+
+-- The scheduled price checker and product Edge Function write with the service role.
+grant insert on table public.price_history to service_role;
