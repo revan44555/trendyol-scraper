@@ -111,6 +111,8 @@ Bu iki mexanizm hazırda eyni parser-i paylaşmır. Trendyol səhifə strukturu 
 - [ ] Telegram bot tokeni yalnız Supabase Function secrets-dədir.
 - [ ] Dashboard-da yalnız Project URL və publishable/anon key mövcuddur.
 - [ ] `manage-products` üçün JWT verification aktivdir.
+- [ ] `check-price` `x-scheduler-secret` başlığı olmadan 401 qaytarır və `SCHEDULER_SECRET` Supabase secrets-dədir (`supabase/config.toml` ilə JWT ayarı kodda sənədləşdirilib).
+- [ ] Şifrə bərpası: Site URL və Redirect URLs `https://revan44555.github.io/trendyol-scraper/` olaraq təyin olunub, SMTP konfiqurasiya edilib (bax: DASHBOARD_SETUP.md §9).
 - [ ] RLS yalnız istifadəçinin öz məhsul və tarixçəsini oxumasına icazə verir.
 - [ ] Browser-dən cədvəllərə birbaşa insert/update/delete icazəsi verilmir.
 - [ ] Başqa istifadəçiyə aid məhsul ID-si ilə update/delete uğursuz olur.

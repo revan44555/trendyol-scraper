@@ -105,7 +105,7 @@ class RefField(StrippedString):
     pass `resolver=` at construction:
 
         class ProductRefField(RefField):
-            resolver = staticmethod(refs.resolve_product_ref)
+            resolver = staticmethod(refs.resolve_product)
     """
     resolver = None
 

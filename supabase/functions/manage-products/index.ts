@@ -1,4 +1,6 @@
 import { createClient } from "https://esm.sh/@supabase/supabase-js@2";
+import { AppError } from "./errors.ts";
+import { isTrendyolHost, validateProductUrl } from "./product_url.ts";
 
 const ALLOWED_ORIGIN = "https://revan44555.github.io";
 const corsHeaders = {
@@ -14,43 +16,16 @@ const json = (body: unknown, status = 200) =>
     headers: { ...corsHeaders, "Content-Type": "application/json" },
   });
 
-function isTrendyolHost(host: string) {
-  return /(^|\.)trendyol\.(com|ae|sa)$/i.test(host);
-}
-
-function validateProductUrl(raw: string): { url: string; productId: string } {
-  let parsed: URL;
-  try {
-    parsed = new URL(raw.trim());
-  } catch {
-    throw new Error("Düzgün Trendyol məhsul linki daxil edin.");
-  }
-  if (parsed.protocol !== "https:" || (parsed.port && parsed.port !== "443") || !isTrendyolHost(parsed.hostname)) {
-    throw new Error("Yalnız HTTPS Trendyol məhsul linkləri qəbul edilir.");
-  }
-
-  if (/\/select-country\/?$/i.test(parsed.pathname)) {
-    const nested = parsed.searchParams.get("cb") || parsed.searchParams.get("url");
-    if (!nested) throw new Error("Trendyol yönləndirmə linkində məhsul ünvanı yoxdur.");
-    return validateProductUrl(nested);
-  }
-
-  const match = parsed.pathname.match(/-p-(\d{3,12})(?:\/|$)/i);
-  if (!match) throw new Error("Linkdə Trendyol məhsul ID-si tapılmadı.");
-  parsed.hash = "";
-  return { url: parsed.toString(), productId: match[1] };
-}
-
 async function resolveProductUrl(raw: string): Promise<{ url: string; productId: string }> {
   let parsed: URL;
   try {
     parsed = new URL(raw.trim());
   } catch {
-    throw new Error("Düzgün Trendyol məhsul linki daxil edin.");
+    throw new AppError("Düzgün Trendyol məhsul linki daxil edin.");
   }
   const host = parsed.hostname.toLowerCase();
   if (parsed.protocol !== "https:" || (parsed.port && parsed.port !== "443")) {
-    throw new Error("Yalnız HTTPS Trendyol məhsul linkləri qəbul edilir.");
+    throw new AppError("Yalnız HTTPS Trendyol məhsul linkləri qəbul edilir.");
   }
   if (host === "ty.gl" || host.endsWith(".ty.gl")) {
     let target = parsed.toString();
@@ -58,7 +33,7 @@ async function resolveProductUrl(raw: string): Promise<{ url: string; productId:
       const current = new URL(target);
       const currentHost = current.hostname.toLowerCase();
       if ((current.port && current.port !== "443") || !(currentHost === "ty.gl" || currentHost.endsWith(".ty.gl") || isTrendyolHost(currentHost))) {
-        throw new Error("Qısa link etibarlı Trendyol ünvanına yönləndirmir.");
+        throw new AppError("Qısa link etibarlı Trendyol ünvanına yönləndirmir.");
       }
       if (isTrendyolHost(currentHost)) return validateProductUrl(target);
       const response = await fetch(target, {
@@ -67,11 +42,11 @@ async function resolveProductUrl(raw: string): Promise<{ url: string; productId:
       });
       const location = response.headers.get("location");
       if (![301, 302, 303, 307, 308].includes(response.status) || !location) {
-        throw new Error("Trendyol qısa linki açıla bilmədi.");
+        throw new AppError("Trendyol qısa linki açıla bilmədi.", 502);
       }
       target = new URL(location, target).toString();
     }
-    throw new Error("Trendyol qısa linkində həddindən artıq yönləndirmə var.");
+    throw new AppError("Trendyol qısa linkində həddindən artıq yönləndirmə var.");
   }
   return validateProductUrl(raw);
 }
@@ -141,7 +116,7 @@ async function fetchProduct(rawUrl: string) {
   for (let hop = 0; hop <= 5; hop++) {
     const parsed = new URL(target);
     if (parsed.protocol !== "https:" || !isTrendyolHost(parsed.hostname)) {
-      throw new Error("Trendyol yönləndirməsi etibarlı domenə aparmır.");
+      throw new AppError("Trendyol yönləndirməsi etibarlı domenə aparmır.");
     }
     response = await fetch(target, {
       redirect: "manual",
@@ -154,7 +129,7 @@ async function fetchProduct(rawUrl: string) {
 
     if ([301, 302, 303, 307, 308].includes(response.status)) {
       const location = response.headers.get("location");
-      if (!location || hop === 5) throw new Error("Trendyol yönləndirməsi tamamlanmadı.");
+      if (!location || hop === 5) throw new AppError("Trendyol yönləndirməsi tamamlanmadı.", 502);
       target = new URL(location, target).toString();
       continue;
     }
@@ -163,19 +138,22 @@ async function fetchProduct(rawUrl: string) {
 
   if (!response || !response.ok) {
     const status = response?.status ?? 502;
-    throw new Error(status === 404 ? "Trendyol məhsulu tapılmadı." : `Trendyol məhsul səhifəsi açıla bilmədi (HTTP ${status}).`);
+    throw new AppError(
+      status === 404 ? "Trendyol məhsulu tapılmadı." : `Trendyol məhsul səhifəsi açıla bilmədi (HTTP ${status}).`,
+      status === 404 ? 404 : 502,
+    );
   }
   const finalUrl = new URL(response.url || target);
   if (finalUrl.protocol !== "https:" || !isTrendyolHost(finalUrl.hostname)) {
-    throw new Error("Trendyol cavabı etibarlı domenə aid deyil.");
+    throw new AppError("Trendyol cavabı etibarlı domenə aid deyil.", 502);
   }
   const html = await response.text();
-  if (html.length > 5_000_000) throw new Error("Məhsul səhifəsinin cavabı gözləniləndən böyükdür.");
+  if (html.length > 5_000_000) throw new AppError("Məhsul səhifəsinin cavabı gözləniləndən böyükdür.");
 
   const props = extractSharedProps(html);
   const product = props?.product;
-  if (!product || !product.id) throw new Error("Məhsul məlumatı Trendyol səhifəsindən oxunmadı.");
-  if (String(product.id) !== initial.productId) throw new Error("Linkdəki məhsul ID-si ilə Trendyol-dan gələn məhsul uyğun gəlmir.");
+  if (!product || !product.id) throw new AppError("Məhsul məlumatı Trendyol səhifəsindən oxunmadı.");
+  if (String(product.id) !== initial.productId) throw new AppError("Linkdəki məhsul ID-si ilə Trendyol-dan gələn məhsul uyğun gəlmir.");
 
   const listing = product.merchantListing && typeof product.merchantListing === "object"
     ? product.merchantListing : {};
@@ -185,10 +163,10 @@ async function fetchProduct(rawUrl: string) {
   const currentPrice = moneyValue(price.discountedPrice) ?? moneyValue(price.sellingPrice);
   const currency = String(price.currency || "TRY").toUpperCase();
   if (currency !== "TRY" && currency !== "TL") {
-    throw new Error(`Bu məhsulun valyutası ${currency}-dir. Hazırda yalnız Türkiyə mağazasının TRY qiymətləri izlənir.`);
+    throw new AppError(`Bu məhsulun valyutası ${currency}-dir. Hazırda yalnız Türkiyə mağazasının TRY qiymətləri izlənir.`);
   }
   if (currentPrice === null || currentPrice <= 0) {
-    throw new Error("Məhsulun etibarlı cari qiyməti tapılmadı.");
+    throw new AppError("Məhsulun etibarlı cari qiyməti tapılmadı.");
   }
 
   const images = Array.isArray(product.images) ? product.images : [];
@@ -288,7 +266,7 @@ Deno.serve(async (req) => {
       });
       if (historyError) {
         await admin.from("tracked_products").delete().eq("id", productId).eq("user_id", userId);
-        throw new Error("Məhsulun ilkin qiymət tarixçəsi yazılmadı; əlavə etmə geri qaytarıldı.");
+        throw new AppError("Məhsulun ilkin qiymət tarixçəsi yazılmadı; əlavə etmə geri qaytarıldı.", 500);
       }
       return json({ ok: true, product: { ...product, id: productId, target_price_tl: targetPrice } }, 201);
     }
@@ -323,10 +301,8 @@ Deno.serve(async (req) => {
 
     return json({ ok: false, error: "Unknown action" }, 400);
   } catch (error) {
+    if (error instanceof AppError) return json({ ok: false, error: error.message }, error.status);
     console.error("manage-products error:", error);
-    return json({
-      ok: false,
-      error: error instanceof Error ? error.message : "Internal error",
-    }, 400);
+    return json({ ok: false, error: "Daxili server xətası baş verdi." }, 500);
   }
 });

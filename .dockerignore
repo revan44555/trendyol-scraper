@@ -13,3 +13,5 @@ venv/
 /output/
 /debug/
 **/.DS_Store
+.git
+.github

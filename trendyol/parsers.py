@@ -372,8 +372,12 @@ def _money(value):
 def _listing_price(price, country):
     price = price if isinstance(price, dict) else {}
     currency = _currency(price.get("currency"), country)
-    current = _money(price.get("discountedPrice"))
     selling = _money(price.get("sellingPrice"))
+    # Same fallback as the Edge Function preview (discountedPrice ?? sellingPrice):
+    # without it the scheduled check and the dashboard disagree on the same product.
+    current = _money(price.get("discountedPrice"))
+    if current is None:
+        current = selling
     original = _money(price.get("originalPrice"))
     candidates = [x for x in (selling, original, current) if x is not None]
     out = _price_pair(current, max(candidates) if candidates else None, currency,

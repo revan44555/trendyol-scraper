@@ -351,3 +351,23 @@ def test_navigation_menu():
     kinds = {n["type"] for root in data["categories"] for c in root["children"] for n in c["children"]}
     assert "collection" in kinds
     assert P.parse_navigation("") == {"sections": [], "categories": []}
+
+
+def test_listing_price_falls_back_to_selling_price_when_discounted_missing():
+    # Regression: the Python parser used to return current=None here, while the
+    # TypeScript preview (discountedPrice ?? sellingPrice) returned the price.
+    props = {"product": {"id": 123456789, "name": "Test", "merchantListing": {
+        "winnerVariant": {"price": {"sellingPrice": {"value": 1200}, "currency": "TRY"}}}}}
+    html = 'x<script>window["__envoy__SHARED_PROPS"]=' + json.dumps(props) + ';</script>'
+    record = P.parse_product_page(html, "123456789", "TR")
+    assert record["price"]["current"] == 1200
+    assert record["price"]["selling"] == 1200
+
+
+def test_listing_price_prefers_discounted_price_when_present():
+    props = {"product": {"id": 123456789, "name": "Test", "merchantListing": {
+        "winnerVariant": {"price": {"discountedPrice": {"value": 1000},
+                                    "sellingPrice": {"value": 1200}, "currency": "TRY"}}}}}
+    html = 'x<script>window["__envoy__SHARED_PROPS"]=' + json.dumps(props) + ';</script>'
+    record = P.parse_product_page(html, "123456789", "TR")
+    assert record["price"]["current"] == 1000

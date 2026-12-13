@@ -6,6 +6,7 @@ Paged endpoints return count / per_page / current_page / total_pages /
 next / previous alongside the results.
 """
 import json
+import logging
 from urllib.parse import urlencode
 
 from bottle import request, response, route
@@ -13,6 +14,9 @@ from bottle import request, response, route
 from schema_fields import load_query
 from scraper_errors import BadRequest, NotFound
 from trendyol import api, schemas
+
+
+log = logging.getLogger("trendyol-scraper")
 
 
 def json_response(data, status=200):
@@ -84,8 +88,10 @@ def call(path, schema, fn, paginated):
         return json_response({"error": f"trendyol rejected the request: {e}"}, 400)
     except NotFound as e:
         return json_response({"error": str(e) or "not found"}, 404)
-    except Exception as e:
-        return json_response({"error": f"trendyol {path.strip('/')} failed: {e}"}, 500)
+    except Exception:
+        # Full detail goes to the log only; clients get no exception text.
+        log.exception("trendyol %s failed", path.strip("/"))
+        return json_response({"error": f"trendyol {path.strip('/')} failed"}, 500)
     if paginated:
         result = paginate(result, raw)
     return json_response(result)

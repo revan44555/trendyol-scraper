@@ -1,0 +1,12 @@
+# Edge Function deployment settings. Keep these in the repo so the security-relevant
+# settings are reviewable instead of living only in the Supabase dashboard.
+#
+# check-price is called by the scheduled bridge with the service-role key AND the
+# x-scheduler-secret header; the function rejects any request without the header.
+# manage-products verifies the user's JWT itself and also requires verify_jwt.
+
+[functions.check-price]
+verify_jwt = true
+
+[functions.manage-products]
+verify_jwt = true

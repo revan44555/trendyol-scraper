@@ -113,6 +113,7 @@ https://revan44555.github.io/trendyol-scraper/
 
 - `SUPABASE_URL`
 - `SUPABASE_SERVICE_ROLE_KEY`
+- `SCHEDULER_SECRET`
 
 Telegram və Supabase server açarları yalnız uyğun server/CI secret-lərində saxlanmalıdır. Onları README-yə, HTML/JavaScript-ə, commit-ə və ya GitHub Pages-ə yerləşdirməyin.
 
@@ -122,6 +123,7 @@ Supabase Edge Function `check-price` üçün aşağıdakı server secrets də ko
 - `SUPABASE_SERVICE_ROLE_KEY`
 - `TELEGRAM_BOT_TOKEN`
 - `TELEGRAM_CHAT_ID`
+- `SCHEDULER_SECRET` — GitHub Actions bridge ilə eyni dəyər; `check-price` bu başlıqsız çağırışları rədd edir.
 
 ## Testlər
 

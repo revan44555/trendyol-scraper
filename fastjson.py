@@ -6,11 +6,9 @@ results either way.
     text = fastjson.dumps(obj)          # non-ASCII kept as-is, compact
 
 Why: the scrapers spend their JSON time on big blobs — API response bodies
-(route_glue.json_response), cache payloads (cache.py, 158 KB at p99), page
-bodies fetched through the browser boxes and the Next.js/Nuxt data blobs
-embedded in HTML. orjson is 1.4-2x faster to parse and 3-4x faster to
-serialise those (2026-11-05 bench). The free-threaded contact image has no
-orjson (no cp314t wheel), so there it silently runs on the stdlib.
+(routes.json_response), cache payloads (cache.py), page bodies and the
+embedded JSON data blobs in the HTML. orjson is 1.4-2x faster to parse and 3-4x faster to
+serialise those. Where orjson is not installed it silently runs on the stdlib.
 
 Guarantees: both calls fall back to the stdlib on the inputs orjson rejects
 that the stdlib accepts (NaN/Infinity literals, lone surrogates, nesting
@@ -23,7 +21,7 @@ every such call parse twice. Known divergence: an integer literal of 2**64
 or more parses as a float under orjson (the stdlib keeps the exact int);
 no site this parses carries numbers that large.
 
-Not for cache KEYS (cache.canonical uses the stdlib: its bytes must never
+Not for cache KEYS (the cache keys use the stdlib: their bytes must never
 change) and not for request bodies a site signs — those must keep the exact
 serialisation their signature was built over.
 """
@@ -31,7 +29,7 @@ import json as _json
 
 try:
     import orjson
-except ImportError:  # the free-threaded contact image
+except ImportError:  # orjson not installed
     orjson = None
 
 _DUMP_OPTS = 0 if orjson is None else orjson.OPT_NON_STR_KEYS

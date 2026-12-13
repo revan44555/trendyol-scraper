@@ -51,7 +51,7 @@ Upstream surfaces (all GET, all open; captured 2026-10-23):
                                             window["__top-ranking__PROPS"] holds the
                                             ranking category tree
 
-Failure taxonomy (scraper_errors, mapped to HTTP by route_glue):
+Failure taxonomy (scraper_errors, mapped to HTTP by routes.py):
   TrendyolUpstreamError  transport failure / 5xx / non-JSON    — retryable
   TrendyolBlocked        403 / 429 / Cloudflare challenge page  — retryable
   TrendyolBadRequest     upstream 400                           — never retried

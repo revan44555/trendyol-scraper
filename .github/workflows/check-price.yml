@@ -80,6 +80,11 @@ jobs:
           deno check supabase/functions/check-price/index.ts
           deno check supabase/functions/manage-products/index.ts
 
+      - name: Run Edge Function unit tests
+        run: |
+          deno test supabase/functions/check-price/rules_test.ts
+          deno test supabase/functions/manage-products/product_url_test.ts
+
       - name: Validate dashboard JavaScript
         run: |
           python - <<'PY'
@@ -120,6 +125,7 @@ jobs:
         env:
           SUPABASE_URL: ${{ secrets.SUPABASE_URL }}
           SUPABASE_SERVICE_ROLE_KEY: ${{ secrets.SUPABASE_SERVICE_ROLE_KEY }}
+          SCHEDULER_SECRET: ${{ secrets.SCHEDULER_SECRET }}
         run: python bridge_check_price.py
 
   deploy-pages:

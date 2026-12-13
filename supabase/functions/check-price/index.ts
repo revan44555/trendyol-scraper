@@ -1,15 +1,13 @@
+// Called only by the scheduled GitHub Actions bridge (bridge_check_price.py).
+// Server-to-server: no CORS, and every request must carry the shared secret in
+// the x-scheduler-secret header. The secret is compared in constant time.
 import { createClient } from "https://esm.sh/@supabase/supabase-js@2";
-
-const corsHeaders = {
-  "Access-Control-Allow-Origin": "*",
-  "Access-Control-Allow-Headers": "authorization, x-client-info, apikey, content-type",
-  "Access-Control-Allow-Methods": "POST, OPTIONS",
-};
+import { decideAlert, isUuid, MAX_PRICE_TL, MAX_TITLE_LENGTH, timingSafeEqual } from "./rules.ts";
 
 const json = (body: unknown, status = 200) =>
   new Response(JSON.stringify(body), {
     status,
-    headers: { ...corsHeaders, "Content-Type": "application/json" },
+    headers: { "Content-Type": "application/json" },
   });
 
 const escapeHtml = (value: unknown) =>
@@ -37,8 +35,32 @@ async function sendTelegram(token: string, chatId: string, text: string) {
   }
 }
 
+function targetMessage(title: string, url: string, newPrice: number, priceAzn: number,
+  targetPrice: number, oldPrice: number | null): string {
+  return `🎯 <b>HƏDƏF QİYMƏTƏ ÇATILDI</b>\n\n` +
+    `<b>${escapeHtml(title)}</b>\n\n` +
+    `💰 Cari qiymət: <b>${money(newPrice)} TL</b> (≈ ${money(priceAzn)} AZN)\n` +
+    `🏷 Hədəf qiymət: <b>${money(targetPrice)} TL</b>\n` +
+    (oldPrice !== null ? `📉 Əvvəlki qiymət: ${money(oldPrice)} TL\n` : "") +
+    `\n<a href="${escapeHtml(url)}">Trendyol-da məhsula bax</a>`;
+}
+
+function priceChangeMessage(title: string, url: string, oldPrice: number, newPrice: number,
+  priceAzn: number, changePct: number, delta: number, targetPrice: number | null): string {
+  const down = delta < 0;
+  const arrow = down ? "📉" : "📈";
+  const direction = down ? "QİYMƏT AZALDI" : "QİYMƏT ARTDI";
+  const signed = down ? "−" : "+";
+  return `${arrow} <b>${direction}</b>\n\n` +
+    `<b>${escapeHtml(title)}</b>\n\n` +
+    `Əvvəlki qiymət: ${money(oldPrice)} TL\n` +
+    `Yeni qiymət: <b>${money(newPrice)} TL</b> (≈ ${money(priceAzn)} AZN)\n` +
+    `Dəyişiklik: <b>${signed}${changePct.toFixed(1)}%</b>\n` +
+    (targetPrice !== null ? `Hədəf qiymət: ${money(targetPrice)} TL\n` : "") +
+    `\n<a href="${escapeHtml(url)}">Trendyol-da məhsula bax</a>`;
+}
+
 Deno.serve(async (req) => {
-  if (req.method === "OPTIONS") return new Response("ok", { headers: corsHeaders });
   if (req.method !== "POST") return json({ ok: false, error: "Method not allowed" }, 405);
 
   try {
@@ -46,16 +68,29 @@ Deno.serve(async (req) => {
     const serviceKey = Deno.env.get("SUPABASE_SERVICE_ROLE_KEY");
     const botToken = Deno.env.get("TELEGRAM_BOT_TOKEN");
     const chatId = Deno.env.get("TELEGRAM_CHAT_ID");
-    if (!supabaseUrl || !serviceKey || !botToken || !chatId) {
+    const schedulerSecret = Deno.env.get("SCHEDULER_SECRET");
+    if (!supabaseUrl || !serviceKey || !botToken || !chatId || !schedulerSecret) {
       throw new Error("Server secrets are not configured.");
     }
 
-    const body = await req.json();
+    // Authenticate before touching the body or the database.
+    const provided = req.headers.get("x-scheduler-secret") ?? "";
+    if (!timingSafeEqual(provided, schedulerSecret)) {
+      return json({ ok: false, error: "Unauthorized" }, 401);
+    }
+
+    const body = await req.json().catch(() => null);
+    if (!body || typeof body !== "object") {
+      return json({ ok: false, error: "A JSON object body is required" }, 400);
+    }
     const productId = String(body.product_id ?? "").trim();
     const newPrice = Number(body.new_price_tl ?? body.price_tl);
-    const suppliedTitle = String(body.title ?? "").trim();
-    if (!productId || !Number.isFinite(newPrice) || newPrice <= 0) {
-      return json({ ok: false, error: "product_id and a positive new_price_tl are required" }, 400);
+    const suppliedTitle = String(body.title ?? "").trim().slice(0, MAX_TITLE_LENGTH);
+    if (!isUuid(productId)) {
+      return json({ ok: false, error: "product_id must be a UUID" }, 400);
+    }
+    if (!Number.isFinite(newPrice) || newPrice <= 0 || newPrice > MAX_PRICE_TL) {
+      return json({ ok: false, error: "new_price_tl must be a positive price within bounds" }, 400);
     }
 
     const supabase = createClient(supabaseUrl, serviceKey, {
@@ -70,75 +105,50 @@ Deno.serve(async (req) => {
 
     const oldPrice = product.current_price_tl == null ? null : Number(product.current_price_tl);
     const targetPrice = product.target_price_tl == null ? null : Number(product.target_price_tl);
+    const lastNotified = product.last_notified_price_tl == null ? null : Number(product.last_notified_price_tl);
     const rateValue = Number(product.tl_to_azn_rate);
     const rate = Number.isFinite(rateValue) && rateValue > 0 ? rateValue : 0.05;
     const priceAzn = newPrice * rate;
     const title = suppliedTitle || product.title || "Trendyol məhsulu";
     const url = product.url || "https://www.trendyol.com/";
-    const changed = oldPrice !== null && oldPrice !== newPrice;
-    const delta = oldPrice === null ? 0 : newPrice - oldPrice;
-    const changePct = oldPrice && oldPrice > 0 ? Math.abs(delta / oldPrice) * 100 : 0;
-    const targetMet = targetPrice !== null && newPrice <= targetPrice;
-    const previouslyNotifiedTarget = product.last_notified_price_tl !== null &&
-      product.last_notified_price_tl !== undefined &&
-      Number(product.last_notified_price_tl) <= (targetPrice ?? -1);
-    const targetAlert = targetMet && !previouslyNotifiedTarget;
-    const significantChange = changed && changePct >= 3;
-    const priceChangeAlert = significantChange && !targetAlert;
 
-    // Record each successful observation for the dashboard's historical chart.
-    const { error: historyError } = await supabase.from("price_history").insert({
-      product_id: productId,
-      price_tl: newPrice,
-    });
-    if (historyError) throw new Error("Price history could not be saved.");
+    const decision = decideAlert({ oldPrice, newPrice, targetPrice, lastNotifiedPrice: lastNotified });
 
+    // 1. Notify first. A Telegram failure throws here: nothing below runs, so the
+    //    stored price, the notified marker and the history stay as they were and the
+    //    next scheduled run retries the same alert.
     let notified = false;
-    if (targetAlert) {
-      const message =
-        `🎯 <b>HƏDƏF QİYMƏTƏ ÇATILDI</b>\n\n` +
-        `<b>${escapeHtml(title)}</b>\n\n` +
-        `💰 Cari qiymət: <b>${money(newPrice)} TL</b> (≈ ${money(priceAzn)} AZN)\n` +
-        `🏷 Hədəf qiymət: <b>${money(targetPrice!)} TL</b>\n` +
-        (oldPrice !== null ? `📉 Əvvəlki qiymət: ${money(oldPrice)} TL\n` : "") +
-        `\n<a href="${escapeHtml(url)}">Trendyol-da məhsula bax</a>`;
-      await sendTelegram(botToken, chatId, message);
+    if (decision.notificationType === "target") {
+      await sendTelegram(botToken, chatId, targetMessage(title, url, newPrice, priceAzn, targetPrice!, oldPrice));
       notified = true;
-    } else if (priceChangeAlert) {
-      const down = delta < 0;
-      const arrow = down ? "📉" : "📈";
-      const direction = down ? "QİYMƏT AZALDI" : "QİYMƏT ARTDI";
-      const signed = down ? "−" : "+";
-      const message =
-        `${arrow} <b>${direction}</b>\n\n` +
-        `<b>${escapeHtml(title)}</b>\n\n` +
-        `Əvvəlki qiymət: ${money(oldPrice!)} TL\n` +
-        `Yeni qiymət: <b>${money(newPrice)} TL</b> (≈ ${money(priceAzn)} AZN)\n` +
-        `Dəyişiklik: <b>${signed}${changePct.toFixed(1)}%</b>\n` +
-        (targetPrice !== null ? `Hədəf qiymət: ${money(targetPrice)} TL\n` : "") +
-        `\n<a href="${escapeHtml(url)}">Trendyol-da məhsula bax</a>`;
-      await sendTelegram(botToken, chatId, message);
+    } else if (decision.notificationType === "price_change") {
+      await sendTelegram(botToken, chatId, priceChangeMessage(title, url, oldPrice!, newPrice, priceAzn,
+        decision.changePct, decision.delta, targetPrice));
       notified = true;
     }
 
-    // Persist the new state only after Telegram accepted the alert.
-    // This gives alert delivery at-least-once semantics: a Telegram failure
-    // leaves the old price in place so the next scheduled poll retries it.
-    // A database failure after Telegram success can still cause a duplicate;
-    // a durable outbox is the follow-up for stronger delivery guarantees.
+    // 2. Persist the new state. If this write fails after Telegram accepted the alert,
+    //    the next run may send it again (at-least-once; an outbox would remove this).
     const update: Record<string, unknown> = {
       current_price_tl: newPrice,
       updated_at: new Date().toISOString(),
     };
-    if (targetAlert) update.last_notified_price_tl = newPrice;
-    if (!targetMet && product.last_notified_price_tl != null) {
-      update.last_notified_price_tl = null;
+    if (decision.nextLastNotifiedPrice !== undefined) {
+      update.last_notified_price_tl = decision.nextLastNotifiedPrice;
     }
     const { error: updateError } = await supabase
       .from("tracked_products")
       .update(update)
       .eq("id", productId);
     if (updateError) throw new Error("Product price could not be updated.");
+
+    // 3. Record the observation for the dashboard chart. Written after the state
+    //    update so a failed alert never leaves a phantom history point behind.
+    const { error: historyError } = await supabase.from("price_history").insert({
+      product_id: productId,
+      price_tl: newPrice,
+    });
+    if (historyError) throw new Error("Price history could not be saved.");
 
     return json({
       ok: true,
@@ -147,11 +157,11 @@ Deno.serve(async (req) => {
       new_price_tl: newPrice,
       price_azn: Number(priceAzn.toFixed(2)),
       target_price_tl: targetPrice,
-      target_met: targetMet,
-      change_percent: Number(changePct.toFixed(2)),
-      filtered_below_3_percent: changed && changePct < 3 && !targetAlert,
+      target_met: decision.targetMet,
+      change_percent: Number(decision.changePct.toFixed(2)),
+      filtered_below_3_percent: decision.changed && decision.changePct < 3 && !decision.targetAlert,
       notified,
-      notification_type: targetAlert ? "target" : priceChangeAlert ? "price_change" : null,
+      notification_type: decision.notificationType,
     });
   } catch (error) {
     console.error("check-price error:", error);

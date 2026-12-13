@@ -1,5 +1,5 @@
-"""The /trendyol/* endpoint functions (route_glue's route_table calls them
-with the schema's loaded kwargs). Every function caches through
+"""The /trendyol/* endpoint functions (routes.py calls them with the schema's
+loaded kwargs). Every function caches through
 cache.cached_call keyed on its validated params.
 
 products/details, products/variants and products/similar slice ONE cached

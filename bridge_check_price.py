@@ -1,5 +1,12 @@
 #!/usr/bin/env python3
-"""Fetch current Trendyol TR prices and submit them to the existing Supabase Edge Function."""
+"""Fetch current Trendyol TR prices and submit them to the existing Supabase Edge Function.
+
+Required environment:
+    SUPABASE_URL, SUPABASE_SERVICE_ROLE_KEY  -- read tracked products, call check-price
+    SCHEDULER_SECRET                         -- shared secret sent as x-scheduler-secret;
+                                                must match the check-price function secret
+"""
+import hashlib
 import json
 import os
 import re
@@ -10,6 +17,11 @@ import urllib.parse
 import urllib.request
 
 from trendyol.api import product_details
+
+SHORT_LINK_HOSTS = ("ty.gl",)
+REDIRECT_CODES = {301, 302, 303, 307, 308}
+MAX_SHORT_LINK_HOPS = 5
+USER_AGENT = "Mozilla/5.0 (compatible; TrendyolPriceTracker/1.0)"
 
 
 def required_env(name: str) -> str:
@@ -31,6 +43,12 @@ def request_json(url: str, *, method: str = "GET", headers=None, body=None):
         raise RuntimeError(f"HTTP {exc.code}: {raw[:1000]}") from None
     except urllib.error.URLError as exc:
         raise RuntimeError(f"Network error: {exc.reason}") from None
+
+
+def log_ref(product_id: str) -> str:
+    """A short, non-reversible reference for log lines. Full UUIDs must not appear in
+    CI logs: the repository is public and its Actions logs are readable by anyone."""
+    return "product-ref " + hashlib.sha256(product_id.encode("utf-8")).hexdigest()[:8]
 
 
 def extract_product_id(url: str) -> str:
@@ -59,9 +77,7 @@ def extract_product_id(url: str) -> str:
 
         match = re.search(r"-p-(\d+)(?:/|$)", parsed.path)
         if match:
-            product_id = match.group(1)
-            print(f"Extracted Trendyol product ID: {product_id}")
-            return product_id
+            return match.group(1)
 
         # Some redirect parameters contain an encoded product URL rather than a path.
         decoded = urllib.parse.unquote(candidate)
@@ -73,34 +89,58 @@ def extract_product_id(url: str) -> str:
     raise RuntimeError("Too many nested Trendyol country-selection redirects.")
 
 
-def resolve_product_id(url: str) -> str:
-    """Expand ty.gl short links, then return the numeric Trendyol product ID."""
-    parsed = urllib.parse.urlparse(url)
-    host = (parsed.hostname or "").lower()
-    if parsed.scheme not in ("http", "https") or not host:
-        raise RuntimeError("Product URL must be a valid HTTP(S) URL.")
+class _NoRedirect(urllib.request.HTTPRedirectHandler):
+    """Stop urllib from following redirects on its own: each hop is checked first."""
 
-    if host == "ty.gl" or host.endswith(".ty.gl"):
-        req = urllib.request.Request(
-            url,
-            headers={"User-Agent": "Mozilla/5.0 (compatible; TrendyolPriceTracker/1.0)"},
-            method="GET",
-        )
-        try:
-            with urllib.request.urlopen(req, timeout=30) as response:
-                final_url = response.geturl()
-        except urllib.error.HTTPError as exc:
+    def redirect_request(self, req, fp, code, msg, headers, newurl):
+        return None
+
+
+_OPENER = urllib.request.build_opener(_NoRedirect)
+
+
+def _is_short_link_host(host: str) -> bool:
+    return any(host == h or host.endswith("." + h) for h in SHORT_LINK_HOSTS)
+
+
+def _follow_short_link_once(url: str) -> str:
+    """One hop of a ty.gl short link: the Location it redirects to. Only ever called
+    for a ty.gl URL, so no other host is contacted."""
+    req = urllib.request.Request(url, headers={"User-Agent": USER_AGENT}, method="GET")
+    try:
+        with _OPENER.open(req, timeout=30):
+            raise RuntimeError("Short link did not redirect to a Trendyol product.")
+    except urllib.error.HTTPError as exc:
+        if exc.code not in REDIRECT_CODES:
             raise RuntimeError(f"Could not expand Trendyol short link (HTTP {exc.code}).") from None
-        except urllib.error.URLError as exc:
-            raise RuntimeError(f"Could not expand Trendyol short link: {exc.reason}") from None
-        return extract_product_id(final_url)
+        location = exc.headers.get("Location")
+        if not location:
+            raise RuntimeError("Short link redirect has no Location header.") from None
+        return urllib.parse.urljoin(url, location)
+    except urllib.error.URLError as exc:
+        raise RuntimeError(f"Could not expand Trendyol short link: {exc.reason}") from None
 
-    return extract_product_id(url)
+
+def resolve_product_id(url: str) -> str:
+    """Expand ty.gl short links hop by hop, then return the numeric Trendyol product ID."""
+    target = url
+    for _ in range(MAX_SHORT_LINK_HOPS + 1):
+        parsed = urllib.parse.urlparse(target)
+        host = (parsed.hostname or "").lower()
+        if parsed.scheme not in ("http", "https") or not host:
+            raise RuntimeError("Product URL must be a valid HTTP(S) URL.")
+        if not _is_short_link_host(host):
+            # Trendyol (or anything else): extract_product_id validates the host and
+            # never fetches anything, so a non-Trendyol URL cannot be requested here.
+            return extract_product_id(target)
+        target = _follow_short_link_once(target)
+    raise RuntimeError("Too many redirects while expanding a Trendyol short link.")
 
 
 def main() -> int:
     supabase_url = required_env("SUPABASE_URL")
     service_key = required_env("SUPABASE_SERVICE_ROLE_KEY")
+    scheduler_secret = required_env("SCHEDULER_SECRET")
 
     headers = {
         "apikey": service_key,
@@ -122,7 +162,7 @@ def main() -> int:
         return 0
 
     edge_url = f"{supabase_url}/functions/v1/check-price"
-    edge_headers = {**headers, "Content-Type": "application/json"}
+    edge_headers = {**headers, "Content-Type": "application/json", "x-scheduler-secret": scheduler_secret}
     failures = 0
     processed = 0
 
@@ -131,7 +171,7 @@ def main() -> int:
         product_url = str(product.get("url") or "").strip()
         title = str(product.get("title") or "").strip()
         if not product_id or not product_url:
-            print("SKIP: a row is missing its UUID or product URL.")
+            print("SKIP: a row is missing its ID or product URL.")
             failures += 1
             continue
 
@@ -165,7 +205,7 @@ def main() -> int:
             )
         except Exception as exc:
             failures += 1
-            print(f"ERROR for product UUID {product_id}: {exc}", file=sys.stderr)
+            print(f"ERROR for {log_ref(product_id)}: {exc}", file=sys.stderr)
         time.sleep(2)
 
     print(f"Finished: {processed} product(s) checked; {failures} failure(s).")

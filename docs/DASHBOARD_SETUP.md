@@ -77,6 +77,7 @@ Mövcud `check-price` Edge Function-u saxlayın və Supabase Function secrets b�
 - `SUPABASE_SERVICE_ROLE_KEY`
 - `TELEGRAM_BOT_TOKEN`
 - `TELEGRAM_CHAT_ID`
+- `SCHEDULER_SECRET` — GitHub Actions-dakı `SCHEDULER_SECRET` ilə eyni uzun təsadüfi dəyər (məs. `openssl rand -hex 32`).
 
 Bu function qiymət müşahidəsini tarixçəyə yazır, qiymət dəyişikliyi/hədəf şərtini yoxlayır və uyğun bildirişi Telegram-a göndərir. Telegram mesajı uğurla qəbul edilmədən məhsulun cari qiyməti yenilənmir; DB yenilənməsi uğursuz olarsa təkrar bildiriş ehtimalı mövcuddur.
 
@@ -86,6 +87,7 @@ GitHub repository → **Settings → Secrets and variables → Actions** bölmə
 
 - `SUPABASE_URL`
 - `SUPABASE_SERVICE_ROLE_KEY`
+- `SCHEDULER_SECRET`
 
 Workflow `.github/workflows/check-price.yml` hər 3 saatdan bir UTC vaxtı ilə saatın 17-ci dəqiqəsində işləyir. Qiymət yoxlama addımı Python scraper-i işə salır, nəticələri `bridge_check_price.py` vasitəsilə Supabase-ə ötürür. Telegram bildirişini mövcud `check-price` Edge Function göndərir.
 
@@ -118,3 +120,17 @@ Dashboard-a Auth hesabı ilə daxil olun. GitHub Pages deploy-u tamamlandıqdan 
 - Dashboard AZN qarşılığını məhsulda saxlanan `tl_to_azn_rate` dəyəri ilə hesablayır. Yeni məhsul əlavə etmə ekranının ilkin dəyəri təxmini 0.05 AZN/TRY-dir; bu canlı valyuta məzənnəsi deyil.
 - Məhsulun silinməsi migration-larda qurulan `ON DELETE CASCADE` foreign key vasitəsilə əlaqəli qiymət tarixçəsini də silir. Tarixçəni saxlamaq lazımdırsa, silmə əməliyyatından əvvəl ayrıca arxiv siyasəti qurun.
 - GitHub Actions CI testləri sintaksis, Python testləri və TypeScript yoxlamalarını təsdiqləyir; bu yoxlamalar real Trendyol sorğusunu, deploy edilmiş Edge Function-u və Telegram çatdırılmasını avtomatik sübut etmir.
+
+## 9. Şifrə bərpası (Supabase Auth ayarları)
+
+Dashboard-dakı "Şifrəni unutdum?" axını kodda düzəldilib, lakin bərpa e-poçtunun gəlməsi Supabase layihəsinin ayarlarından asılıdır. Aşağıdakıları Supabase paneldə yoxlayın:
+
+1. **Authentication → URL Configuration**
+   - *Site URL*: `https://revan44555.github.io/trendyol-scraper/`
+   - *Redirect URLs*: eyni ünvan əlavə olunmalıdır (sonunda `/` ilə). Dashboard `redirectTo` olaraq `window.location.origin + pathname` göndərir; bu ünvan siyahıda yoxdursa link səhv yerə gedir.
+2. **Authentication → Users**: e-poçt ünvanı ilə istifadəçi mövcud olmalıdır. Mövcud olmayan ünvana Supabase xəta vermir və mesaj göndərmir (təhlükəsizlik üçün); UI bu səbəbdən hər halda "əgər qeydiyyatdan keçibsə" mesajı göstərir.
+3. **Authentication → Emails → Reset password**: şablon aktiv olmalıdır və `{{ .ConfirmationURL }}` ehtiva etməlidir.
+4. **Project Settings → Authentication → SMTP**: Supabase-in daxili e-poçt xidməti sayı baxımından məhduddur və məktublar çox vaxt spam-a düşür. İstehsalat üçün xüsusi SMTP (məs. Resend, SendGrid, Mailgun) qoşun.
+5. **Authentication → Logs**: sıfırlama sorğusundan sonra həmin hadisənin qeyd olunub-olunmadığına baxın. Qeyd varsa, problem SMTP və ya spam tərəfindədir; yoxdursa, sorğu dashboard-a çatmayıb (Site URL/CORS yoxlayın).
+
+Dashboard-un sıfırlama axını: bərpa linki açıldıqda yeni şifrə formu göstərilir, şifrə dəyişdirildikdən sonra çıxış edilir. Link köhnəlibsə və ya sessiya itibsa, yeni link göndərmək üçün aydın mesaj verilir.

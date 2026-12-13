@@ -3,7 +3,8 @@ services:
     build: .
     restart: unless-stopped
     ports:
-      - "8000:8000"
+      # Published on localhost only: the API is unauthenticated and unthrottled.
+      - "127.0.0.1:8000:8000"
     environment:
       - PORT=8000
       # Optional — Trendyol answers a plain server IP, so leave this unset.
