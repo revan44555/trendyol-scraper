@@ -50,7 +50,7 @@ python -m pip install -r requirements.txt
 python run.py
 ```
 
-API standart olaraq `http://localhost:8000` ünvanında işləyir. Sınaq sorğusu:
+API standart olaraq `http://localhost:8000` ünvanında işləyir. API hazırda autentifikasiya və rate-limit tətbiq etmir; `HOST=0.0.0.0` ilə birbaşa internetə açmayın. Public deployment üçün əvvəlcə API key/JWT autentifikasiyası, rate limiting və reverse-proxy qoruması qurun. Sınaq sorğusu:
 
 ```bash
 curl "http://localhost:8000/products/details?product=905790695"
