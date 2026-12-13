@@ -346,7 +346,7 @@ class LanguageCodeField(StrippedString):
 
 class UrlField(fields.Url):
     """http(s) URL; `domain` requires the host to be that registrable domain
-    or a subdomain of it (e.g. domain="alibaba.com")."""
+    or a subdomain of it (e.g. domain="trendyol.com")."""
 
     def __init__(self, domain=None, schemes=("http", "https"), **kwargs):
         kwargs.setdefault("required", False)
