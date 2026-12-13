@@ -61,7 +61,8 @@ def _category_filter(category):
     return slug_id(category, "c") if category else None
 
 
-def _products_search(query, sort, min_price, max_price, page, country, brand, category):
+def _products_search(query, sort=None, min_price=None, max_price=None, page=1, country="TR",
+                     brand=None, category=None):
     return _listing(country, page, sort, min_price, max_price, query=query,
                     brand=_brand_filter(brand), category=_category_filter(category))
 
