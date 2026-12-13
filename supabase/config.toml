@@ -10,3 +10,8 @@ verify_jwt = true
 
 [functions.manage-products]
 verify_jwt = true
+
+# Telegram webhook authenticates using x-telegram-bot-api-secret-token itself.
+# Telegram cannot send a Supabase user JWT, so this function verifies its own secret.
+[functions.telegram-link]
+verify_jwt = false
