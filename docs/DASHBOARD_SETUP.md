@@ -18,6 +18,7 @@ SQL Editor-də migration fayllarını aşağıdakı ardıcıllıqla tətbiq edin
 - `202612130002_secure_dashboard_read_access.sql` — `user_id`, tarixçə foreign key/RLS siyasətləri və authenticated oxu icazələrini qurur.
 - `202612130003_product_management.sql` — `image_url` və `trendyol_product_id` sütunlarını, məhsul sahibinə görə indeksləri və eyni Trendyol məhsulunun eyni istifadəçi tərəfindən təkrar izlənməsini önləyən unique index-i əlavə edir.
 - `202612130004_telegram_user_links.sql` — təsdiqlənmiş Telegram chat əlaqələri və 10 dəqiqəlik birdəfəlik link tokenləri üçün cədvəlləri yaradır. Brauzer rollarına bu cədvəllərə birbaşa giriş verilmir.
+- `202612130005_notification_outbox.sql` — Telegram bildirişləri üçün server-only outbox cədvəlini və müşahidə/outbox yazılarını atomik edən, bildiriş göndərilməsini lease ilə idarə edən RPC funksiyalarını yaradır.
 
 Hər faylın tam məzmununu SQL Editor-ə ayrıca köçürüb icra edin və nəticənin uğurlu olduğunu yoxlayın. Bu migration-lar mövcud məhsul və qiymət tarixçəsi sətirlərini silmək üçün nəzərdə tutulmayıb.
 
@@ -87,7 +88,7 @@ Mövcud `check-price` Edge Function-u saxlayın və Supabase Function secrets b�
 - `TELEGRAM_WEBHOOK_SECRET` — Telegram webhook sorğularının `x-telegram-bot-api-secret-token` başlığında göndərdiyi ayrıca təsadüfi secret.
 - `TELEGRAM_BOT_USERNAME` — botun `@` işarəsi olmadan username-i (məs. `MyPriceAlertBot`).
 
-Bu function qiymət müşahidəsini tarixçəyə yazır, qiymət dəyişikliyi/hədəf şərtini yoxlayır və uyğun bildirişi Telegram-a göndərir. Telegram mesajı uğurla qəbul edilmədən məhsulun cari qiyməti yenilənmir; DB yenilənməsi uğursuz olarsa təkrar bildiriş ehtimalı mövcuddur.
+Bu function qiymət müşahidəsini və bildiriş outbox event-ini bir DB transaction-da saxlayır. Telegram göndərilməsi ayrıca icra olunur; uğursuz göndərişlər növbəti qiymət yoxlamasında yenidən cəhd edilir. Outbox yalnız service role üçün açıqdır. Telegram `sendMessage` idempotency key qəbul etmədiyindən, Telegram mesajı qəbul etdikdən sonra `sent` statusu yazılmamış proses dayanarsa, lease bitəndən sonra nadir halda təkrar mesaj riski qalır. Outbox tam olaraq bir dəfə göndəriş zəmanəti vermir; göndəriş vəziyyətini, cəhd sayını və xətanı saxlayır.\n\nBu function qiymət müşahidəsini tarixçəyə yazır, qiymət dəyişikliyi/hədəf şərtini yoxlayır və uyğun bildirişi Telegram-a göndərir. Telegram mesajı uğurla qəbul edilmədən məhsulun cari qiyməti yenilənmir; DB yenilənməsi uğursuz olarsa təkrar bildiriş ehtimalı mövcuddur.
 
 ## 7. Fərdi Telegram hesabını bağlamaq
 
