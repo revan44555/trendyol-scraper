@@ -261,7 +261,7 @@ def test_fetch_tracked_products_fails_closed_without_exact_content_range(monkeyp
         return 200, [{"id": "a"}], {"Content-Range": "0-0/*"}
 
     monkeypatch.setattr(bridge, "request_json", fake_request_json)
-    with pytest.raises(RuntimeError, match="exact Content-Range"):
+    with pytest.raises(RuntimeError, match="exact initial product count"):
         bridge.fetch_tracked_products("https://example.supabase.co", {}, page_size=2)
 
 
