@@ -5,6 +5,13 @@ export function isTrendyolHost(host: string) {
   return /(^|\.)trendyol\.(com|ae|sa)$/i.test(host);
 }
 
+// Trendyol short links may pass through Adjust before reaching the product page.
+// Every redirect destination is revalidated before the next network request.
+export function isShortLinkHost(host: string) {
+  return host === "ty.gl" || host.endsWith(".ty.gl") ||
+    host === "adj.st" || host.endsWith(".adj.st");
+}
+
 export function validateProductUrl(raw: string): { url: string; productId: string } {
   let parsed: URL;
   try {
