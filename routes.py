@@ -12,7 +12,7 @@ from urllib.parse import urlencode
 from bottle import request, response, route
 
 from schema_fields import load_query
-from scraper_errors import BadRequest, NotFound
+from scraper_errors import BadRequest, NotFound, Unavailable
 from trendyol import api, schemas
 
 
@@ -88,6 +88,10 @@ def call(path, schema, fn, paginated):
         return json_response({"error": f"trendyol rejected the request: {e}"}, 400)
     except NotFound as e:
         return json_response({"error": str(e) or "not found"}, 404)
+    except Unavailable as e:
+        response.status = 503
+        response.set_header("Retry-After", str(max(1, int(getattr(e, "retry_after", 120)))))
+        return json_response({"error": str(e) or "temporarily unavailable"}, 503)
     except Exception:
         # Full detail goes to the log only; clients get no exception text.
         log.exception("trendyol %s failed", path.strip("/"))
