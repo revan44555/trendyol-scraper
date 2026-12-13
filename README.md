@@ -139,7 +139,7 @@ https://revan44555.github.io/trendyol-scraper/
 - `SUPABASE_URL`
 - `SUPABASE_SERVICE_ROLE_KEY`
 - `SCHEDULER_SECRET`
-- `SUPABASE_ACCESS_TOKEN` — Edge Function deploy workflow-u üçün Supabase account access token; `master`-ə push zamanı `check-price`, `manage-products` və `telegram-link` Edge Function-larını deploy edir.
+- `SUPABASE_ACCESS_TOKEN` — Edge Function deploy workflow-u üçün Supabase account access token; `supabase/functions/**`, `supabase/config.toml` və ya deploy workflow-u dəyişəndə `master`-ə push zamanı `check-price`, `manage-products` və `telegram-link` Edge Function-larını deploy edir. Manual workflow dispatch də mümkündür.
 
 Telegram və Supabase server açarları yalnız uyğun server/CI secret-lərində saxlanmalıdır. Onları README-yə, HTML/JavaScript-ə, commit-ə və ya GitHub Pages-ə yerləşdirməyin.
 
