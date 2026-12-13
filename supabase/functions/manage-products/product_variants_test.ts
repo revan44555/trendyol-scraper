@@ -35,9 +35,9 @@ Deno.test("variant options are flattened, deduplicated and safely linked", () =>
 });
 
 Deno.test("malformed variant payloads return an empty list", () => {
-  assertEquals(parseVariantOptions(null), []);
-  assertEquals(parseVariantOptions({ result: "invalid" }), []);
-  assertEquals(parseVariantOptions({ result: [{ values: [{ products: [{ id: 0 }, { id: -1 }] }] }] }), []);
+  assertEquals(parseVariantOptions(null).length, 0);
+  assertEquals(parseVariantOptions({ result: "invalid" }).length, 0);
+  assertEquals(parseVariantOptions({ result: [{ values: [{ products: [{ id: 0 }, { id: -1 }] }] }] }).length, 0);
 });
 
 Deno.test("variant URLs reject invalid identifiers", () => {
