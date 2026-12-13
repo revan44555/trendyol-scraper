@@ -53,8 +53,6 @@ async function deliverPendingNotifications(
   destinationChatId: string | null,
   botToken: string,
 ) {
-  if (!destinationChatId) return { sentEventKeys: [] as string[], pending: 0 };
-
   const { data: rows, error } = await supabase
     .from("notification_outbox")
     .select("id,event_key,status,destination_chat_id,message_text")
@@ -66,7 +64,7 @@ async function deliverPendingNotifications(
 
   const sentEventKeys: string[] = [];
   let pending = rows?.length ?? 0;
-  if (!botToken) return { sentEventKeys, pending };
+  if (!destinationChatId || !botToken) return { sentEventKeys, pending };
 
   for (const row of rows ?? []) {
     if (row.status === "pending" && row.destination_chat_id !== destinationChatId) {
