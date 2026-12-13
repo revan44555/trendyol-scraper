@@ -70,6 +70,30 @@ jobs:
       - name: Run unit tests
         run: python -m pytest -q
 
+      - name: Set up Deno
+        uses: denoland/setup-deno@v2
+        with:
+          deno-version: v2.x
+
+      - name: Type-check Supabase Edge Functions
+        run: |
+          deno check supabase/functions/check-price/index.ts
+          deno check supabase/functions/manage-products/index.ts
+
+      - name: Validate dashboard JavaScript
+        run: |
+          python - <<'PY'
+          import re
+          from pathlib import Path
+          html = Path("docs/index.html").read_text(encoding="utf-8")
+          scripts = re.findall(r"<script[^>]*>(.*?)</script>", html, flags=re.S | re.I)
+          inline = [script for script in scripts if script.strip()]
+          if not inline:
+              raise SystemExit("No inline dashboard JavaScript found")
+          Path("/tmp/dashboard-inline.js").write_text("\n".join(inline), encoding="utf-8")
+          PY
+          node --check /tmp/dashboard-inline.js
+
   check-prices:
     needs: test
     if: github.event_name == 'schedule' || (github.event_name == 'workflow_dispatch' && inputs.run_price_check == true)
