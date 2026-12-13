@@ -5,12 +5,14 @@ invalid parameters return HTTP 400), then answered by trendyol/api.py.
 Paged endpoints return count / per_page / current_page / total_pages /
 next / previous alongside the results.
 """
+import hashlib
 import hmac
 import json
 import logging
 import math
 import threading
 import time
+import uuid
 from urllib.parse import urlencode
 
 from bottle import HTTPResponse, hook, request, response, route
@@ -24,6 +26,66 @@ from trendyol import api, schemas
 log = logging.getLogger("trendyol-scraper")
 _rate_limit_lock = threading.Lock()
 _request_times = {}
+_redis_client_lock = threading.Lock()
+_redis_client = None
+_redis_client_url = None
+
+_REDIS_RATE_LIMIT_SCRIPT = """
+local now = tonumber(ARGV[1])
+local window = tonumber(ARGV[2])
+local limit = tonumber(ARGV[3])
+local member = ARGV[4]
+redis.call('ZREMRANGEBYSCORE', KEYS[1], '-inf', now - window)
+local count = redis.call('ZCARD', KEYS[1])
+if count >= limit then
+  local oldest = redis.call('ZRANGE', KEYS[1], 0, 0, 'WITHSCORES')
+  local retry = math.max(1, math.ceil((tonumber(oldest[2]) + window - now) / 1000))
+  return {0, retry}
+end
+redis.call('ZADD', KEYS[1], now, member)
+redis.call('PEXPIRE', KEYS[1], window)
+return {1, 0}
+"""
+
+
+def _get_redis_client():
+    """Create one lazy Redis client per configured URL."""
+    global _redis_client, _redis_client_url
+    url = config.RATE_LIMIT_REDIS_URL
+    if not url:
+        return None
+    with _redis_client_lock:
+        if _redis_client is None or _redis_client_url != url:
+            from redis import Redis
+
+            _redis_client = Redis.from_url(
+                url,
+                decode_responses=True,
+                socket_connect_timeout=1,
+                socket_timeout=1,
+                health_check_interval=30,
+            )
+            _redis_client_url = url
+        return _redis_client
+
+
+def _redis_rate_limit(client, remote_addr, limit, window, now=None):
+    """Apply a shared sliding-window limit using one atomic Redis Lua script."""
+    timestamp_ms = int((time.time() if now is None else now) * 1000)
+    client_hash = hashlib.sha256((remote_addr or "unknown").encode("utf-8")).hexdigest()
+    key = f"trendyol-scraper:rate-limit:{client_hash}"
+    allowed, retry_after = client.eval(
+        _REDIS_RATE_LIMIT_SCRIPT,
+        1,
+        key,
+        timestamp_ms,
+        window * 1000,
+        limit,
+        uuid.uuid4().hex,
+    )
+    if int(allowed) == 0:
+        return 429, {"Retry-After": str(max(1, int(retry_after)))}, {"error": "rate limit exceeded"}
+    return None
 
 
 def _request_guard(path, remote_addr, authorization, now=None):
@@ -37,23 +99,36 @@ def _request_guard(path, remote_addr, authorization, now=None):
     client = remote_addr or "unknown"
 
     # Apply the limit before checking credentials so invalid keys are also throttled.
-    with _rate_limit_lock:
-        recent = [stamp for stamp in _request_times.get(client, []) if now - stamp < window]
-        if len(recent) >= limit:
-            retry_after = max(1, math.ceil(window - (now - recent[0])))
+    if config.RATE_LIMIT_REDIS_URL:
+        try:
+            shared_error = _redis_rate_limit(
+                _get_redis_client(), client, limit, window, now=now
+            )
+        except Exception:
+            # Do not silently fall back to a per-process limiter: that would make
+            # a configured shared limit appear active while weakening it.
+            log.exception("shared rate limiter unavailable")
+            return 503, {"Retry-After": "5"}, {"error": "rate limiter unavailable"}
+        if shared_error:
+            return shared_error
+    else:
+        with _rate_limit_lock:
+            recent = [stamp for stamp in _request_times.get(client, []) if now - stamp < window]
+            if len(recent) >= limit:
+                retry_after = max(1, math.ceil(window - (now - recent[0])))
+                _request_times[client] = recent
+                return 429, {"Retry-After": str(retry_after)}, {"error": "rate limit exceeded"}
+            recent.append(now)
             _request_times[client] = recent
-            return 429, {"Retry-After": str(retry_after)}, {"error": "rate limit exceeded"}
-        recent.append(now)
-        _request_times[client] = recent
-        # Bound memory if clients send many distinct source addresses.
-        if len(_request_times) > 10000:
-            cutoff = now - window
-            for key in list(_request_times):
-                kept = [stamp for stamp in _request_times[key] if stamp > cutoff]
-                if kept:
-                    _request_times[key] = kept
-                else:
-                    _request_times.pop(key, None)
+            # Bound memory if clients send many distinct source addresses.
+            if len(_request_times) > 10000:
+                cutoff = now - window
+                for key in list(_request_times):
+                    kept = [stamp for stamp in _request_times[key] if stamp > cutoff]
+                    if kept:
+                        _request_times[key] = kept
+                    else:
+                        _request_times.pop(key, None)
 
     expected = config.API_KEY
     if expected:
