@@ -133,8 +133,13 @@ def _run_main(monkeypatch, capsys, products, edge_result=None, fail_product=None
     monkeypatch.setattr(bridge.time, "sleep", lambda s: None)
     edge_calls = []
 
-    def fake_request_json(url, *, method="GET", headers=None, body=None):
+    def fake_request_json(url, *, method="GET", headers=None, body=None, return_headers=False):
         if "/rest/v1/tracked_products" in url:
+            if return_headers:
+                total = len(products)
+                end = len(products) - 1
+                content_range = f"0-{end}/{total}" if total else "*/0"
+                return 200, products, {"Content-Range": content_range}
             return 200, products
         edge_calls.append((url, dict(headers or {}), body))
         return 200, edge_result or {"ok": True, "target_met": False, "notified": False}
@@ -179,19 +184,25 @@ def test_missing_scheduler_secret_stops_before_any_request(monkeypatch):
         bridge.main()
 
 
-# ---- Supabase pagination -------------------------------------------------------------
+# ---- Supabase keyset pagination ------------------------------------------------------
 
-def test_fetch_tracked_products_reads_all_postgrest_pages(monkeypatch):
+def _page_response(page, remaining):
+    end = len(page) - 1
+    content_range = f"0-{end}/{remaining}" if page else f"*/{remaining}"
+    return 200, page, {"Content-Range": content_range}
+
+
+def test_fetch_tracked_products_uses_keyset_and_exact_count(monkeypatch):
     pages = [
-        [{"id": "a"}, {"id": "b"}],
-        [{"id": "c"}, {"id": "d"}],
-        [{"id": "e"}],
+        ([{"id": "a"}, {"id": "b"}], 5),
+        ([{"id": "c"}, {"id": "d"}], 3),
+        ([{"id": "e"}], 1),
     ]
-    requested_ranges = []
+    requests = []
 
-    def fake_request_json(url, *, method="GET", headers=None, body=None):
-        requested_ranges.append(headers["Range"])
-        return 200, pages[len(requested_ranges) - 1]
+    def fake_request_json(url, *, method="GET", headers=None, body=None, return_headers=False):
+        requests.append((url, dict(headers or {}), return_headers))
+        return _page_response(*pages[len(requests) - 1])
 
     monkeypatch.setattr(bridge, "request_json", fake_request_json)
     products = bridge.fetch_tracked_products(
@@ -201,22 +212,78 @@ def test_fetch_tracked_products_reads_all_postgrest_pages(monkeypatch):
     )
 
     assert [product["id"] for product in products] == ["a", "b", "c", "d", "e"]
-    assert requested_ranges == ["0-1", "2-3", "4-5"]
+    assert [r[1]["Range"] for r in requests] == ["0-1", "0-1", "0-1"]
+    assert all(r[1]["Prefer"] == "count=exact" for r in requests)
+    assert "id=gt.b" in requests[1][0]
+    assert "id=gt.d" in requests[2][0]
+    assert all(r[2] is True for r in requests)
 
 
-def test_fetch_tracked_products_stops_on_empty_first_page(monkeypatch):
+def test_fetch_tracked_products_continues_when_server_caps_page_below_requested(monkeypatch):
+    # page_size=500 but the server max-rows is simulated as 200.
+    pages = [
+        ([{"id": f"{i:04d}"} for i in range(200)], 450),
+        ([{"id": f"{i:04d}"} for i in range(200, 400)], 250),
+        ([{"id": f"{i:04d}"} for i in range(400, 450)], 50),
+    ]
     calls = []
 
-    def fake_request_json(url, *, method="GET", headers=None, body=None):
-        calls.append(headers["Range"])
-        return 200, []
+    def fake_request_json(url, *, method="GET", headers=None, body=None, return_headers=False):
+        calls.append(url)
+        return _page_response(*pages[len(calls) - 1])
+
+    monkeypatch.setattr(bridge, "request_json", fake_request_json)
+    products = bridge.fetch_tracked_products("https://example.supabase.co", {}, page_size=500)
+
+    assert len(products) == 450
+    assert products[0]["id"] == "0000"
+    assert products[-1]["id"] == "0449"
+    assert "id=gt.0199" in calls[1]
+    assert "id=gt.0399" in calls[2]
+
+
+def test_fetch_tracked_products_handles_empty_table(monkeypatch):
+    calls = []
+
+    def fake_request_json(url, *, method="GET", headers=None, body=None, return_headers=False):
+        calls.append(url)
+        return _page_response([], 0)
 
     monkeypatch.setattr(bridge, "request_json", fake_request_json)
     assert bridge.fetch_tracked_products("https://example.supabase.co", {}, page_size=2) == []
-    assert calls == ["0-1"]
+    assert len(calls) == 1
 
 
-@pytest.mark.parametrize("page_size", [0, -1, 1001, 1.5])
+def test_fetch_tracked_products_fails_closed_without_exact_content_range(monkeypatch):
+    def fake_request_json(url, *, method="GET", headers=None, body=None, return_headers=False):
+        return 200, [{"id": "a"}], {"Content-Range": "0-0/*"}
+
+    monkeypatch.setattr(bridge, "request_json", fake_request_json)
+    with pytest.raises(RuntimeError, match="exact Content-Range"):
+        bridge.fetch_tracked_products("https://example.supabase.co", {}, page_size=2)
+
+
+def test_fetch_tracked_products_rejects_empty_page_with_remaining_rows(monkeypatch):
+    def fake_request_json(url, *, method="GET", headers=None, body=None, return_headers=False):
+        return _page_response([], 3)
+
+    monkeypatch.setattr(bridge, "request_json", fake_request_json)
+    with pytest.raises(RuntimeError, match="empty page"):
+        bridge.fetch_tracked_products("https://example.supabase.co", {}, page_size=2)
+
+
+def test_fetch_tracked_products_rejects_duplicate_or_unordered_ids(monkeypatch):
+    pages = [([{"id": "b"}], 2), ([{"id": "b"}], 1)]
+
+    def fake_request_json(url, *, method="GET", headers=None, body=None, return_headers=False):
+        return _page_response(*pages.pop(0))
+
+    monkeypatch.setattr(bridge, "request_json", fake_request_json)
+    with pytest.raises(RuntimeError, match="duplicate or out-of-order"):
+        bridge.fetch_tracked_products("https://example.supabase.co", {}, page_size=1)
+
+
+@pytest.mark.parametrize("page_size", [0, -1, 1001, 1.5, True])
 def test_fetch_tracked_products_rejects_invalid_page_size(page_size):
     with pytest.raises(ValueError, match="page_size"):
         bridge.fetch_tracked_products("https://example.supabase.co", {}, page_size=page_size)
