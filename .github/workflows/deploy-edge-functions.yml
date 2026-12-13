@@ -8,6 +8,10 @@ on:
   push:
     branches:
       - master
+    paths:
+      - "supabase/functions/**"
+      - "supabase/config.toml"
+      - ".github/workflows/deploy-edge-functions.yml"
   workflow_dispatch:
 
 permissions:
