@@ -64,7 +64,7 @@ def _content_range_total(response_headers: dict) -> int:
         (value for key, value in response_headers.items() if key.lower() == "content-range"),
         None,
     )
-    match = re.fullmatch(r"(?:\\d+-\\d+|\\*)/(\\d+)", str(content_range or "").strip())
+    match = re.fullmatch(r"(?:\d+-\d+|\*)/(\d+)", str(content_range or "").strip())
     if not match:
         raise RuntimeError(
             "Supabase response did not include an exact Content-Range total; "
