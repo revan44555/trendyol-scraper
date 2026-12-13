@@ -25,7 +25,7 @@ function validateProductUrl(raw: string): { url: string; productId: string } {
   } catch {
     throw new Error("Düzgün Trendyol məhsul linki daxil edin.");
   }
-  if (parsed.protocol !== "https:" || !isTrendyolHost(parsed.hostname)) {
+  if (parsed.protocol !== "https:" || (parsed.port && parsed.port !== "443") || !isTrendyolHost(parsed.hostname)) {
     throw new Error("Yalnız HTTPS Trendyol məhsul linkləri qəbul edilir.");
   }
 
@@ -49,7 +49,7 @@ async function resolveProductUrl(raw: string): Promise<{ url: string; productId:
     throw new Error("Düzgün Trendyol məhsul linki daxil edin.");
   }
   const host = parsed.hostname.toLowerCase();
-  if (parsed.protocol !== "https:") {
+  if (parsed.protocol !== "https:" || (parsed.port && parsed.port !== "443")) {
     throw new Error("Yalnız HTTPS Trendyol məhsul linkləri qəbul edilir.");
   }
   if (host === "ty.gl" || host.endsWith(".ty.gl")) {
@@ -57,7 +57,7 @@ async function resolveProductUrl(raw: string): Promise<{ url: string; productId:
     for (let hop = 0; hop < 5; hop++) {
       const current = new URL(target);
       const currentHost = current.hostname.toLowerCase();
-      if (!(currentHost === "ty.gl" || currentHost.endsWith(".ty.gl") || isTrendyolHost(currentHost))) {
+      if ((current.port && current.port !== "443") || !(currentHost === "ty.gl" || currentHost.endsWith(".ty.gl") || isTrendyolHost(currentHost))) {
         throw new Error("Qısa link etibarlı Trendyol ünvanına yönləndirmir.");
       }
       if (isTrendyolHost(currentHost)) return validateProductUrl(target);
@@ -175,6 +175,7 @@ async function fetchProduct(rawUrl: string) {
   const props = extractSharedProps(html);
   const product = props?.product;
   if (!product || !product.id) throw new Error("Məhsul məlumatı Trendyol səhifəsindən oxunmadı.");
+  if (String(product.id) !== initial.productId) throw new Error("Linkdəki məhsul ID-si ilə Trendyol-dan gələn məhsul uyğun gəlmir.");
 
   const listing = product.merchantListing && typeof product.merchantListing === "object"
     ? product.merchantListing : {};
