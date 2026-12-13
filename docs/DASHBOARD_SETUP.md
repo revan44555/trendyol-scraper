@@ -19,6 +19,7 @@ SQL Editor-də migration fayllarını aşağıdakı ardıcıllıqla tətbiq edin
 - `202612130003_product_management.sql` — `image_url` və `trendyol_product_id` sütunlarını, məhsul sahibinə görə indeksləri və eyni Trendyol məhsulunun eyni istifadəçi tərəfindən təkrar izlənməsini önləyən unique index-i əlavə edir.
 - `202612130004_telegram_user_links.sql` — təsdiqlənmiş Telegram chat əlaqələri və 10 dəqiqəlik birdəfəlik link tokenləri üçün cədvəlləri yaradır. Brauzer rollarına bu cədvəllərə birbaşa giriş verilmir.
 - `202612130005_notification_outbox.sql` — Telegram bildirişləri üçün server-only outbox cədvəlini və müşahidə/outbox yazılarını atomik edən, bildiriş göndərilməsini lease ilə idarə edən RPC funksiyalarını yaradır.
+- `202612130006_alternate_seller_tracking.sql` — eyni Trendyol məhsulunun müxtəlif satıcı təkliflərini eyni istifadəçi üçün ayrıca izləməyə imkan verən `merchant_id`/`merchant_name` sütunlarını və uyğun unique indeksləri yaradır.
 
 Hər faylın tam məzmununu SQL Editor-ə ayrıca köçürüb icra edin və nəticənin uğurlu olduğunu yoxlayın. Bu migration-lar mövcud məhsul və qiymət tarixçəsi sətirlərini silmək üçün nəzərdə tutulmayıb.
 
@@ -58,7 +59,7 @@ Bu iki dəyər brauzerdə istifadə üçün nəzərdə tutulub. **Service-role k
 
 ## 5. Məhsul variantının seçilməsi
 
-Məhsul əlavə etmə dialoqu məhsul səhifəsindəki `productGroupId` əsasında Trendyol slicing-attributes endpoint-indən rəng/ölçü qardaş məhsullarını yükləyir. Variant seçildikdə onun təhlükəsiz şəkildə qurulmuş ayrıca Trendyol məhsul linki ilə preview yenidən aparılır; yalnız seçilmiş variantın məhsul ID-si və cari TRY qiyməti izləmə siyahısına yazılır. Variant endpoint-i müvəqqəti əlçatmazdırsa əsas məhsul preview-u işləməyə davam edir və variant siyahısı göstərilmir. Bu mərhələdə alternativ satıcı təklifləri ayrıca izlənmir.
+Məhsul əlavə etmə dialoqu Trendyol slicing-attributes endpoint-indən rəng/ölçü variantlarını və məhsul səhifəsindəki `merchantListing.otherMerchants` sahəsindən alternativ satıcı təkliflərini yükləyir. Variant və ya satıcı seçildikdə preview yenidən aparılır; seçilmiş məhsul ID-si və satıcı ID-si ayrıca izləmə sətri kimi saxlanılır. Satıcı təklifi artıq mövcud deyilsə scheduler başqa satıcının qiymətinə səssiz keçmir, həmin yoxlamanı xəta kimi qeyd edir. Variant/satıcı məlumatı upstream-də əlçatan olmadıqda əsas məhsul preview-u işləməyə davam edir.
 
 ## 6. TRY→AZN məzənnəsi
 
@@ -78,7 +79,7 @@ Function aşağıdakı autentifikasiyalı əməliyyatları təmin edir:
 - hədəf qiymətin yenilənməsi;
 - məhsulun silinməsi.
 
-Məhsul yaratdıqda ilk qiymət müşahidəsi `price_history` cədvəlinə yazılır. Məhsul preview-u Türkiyə Trendyol səhifəsində göstərilən əsas/winning offer qiymətini oxuyur. Slicing-attributes endpoint-i variantları qaytardıqda panel rəng/ölçü seçimlərini göstərir və seçilmiş variantı ayrıca məhsul kimi yenidən yoxlayır. Alternativ satıcı təkliflərinin ayrıca izlənməsi hələ dəstəklənmir; qiymət əsas/winning offer üzərindən izlənir.
+Məhsul yaradıldıqda ilk qiymət müşahidəsi `price_history` cədvəlinə yazılır. İzləmə sətri `merchant_id` saxlayır; scheduler əsas satıcı üçün `merchant` qiymətini, alternativ satıcı üçün `other_merchants` içində həmin ID-yə uyğun qiyməti seçir. Satıcı dəyişərsə, təklif itərsə və ya qiymət tapılmazsa köhnə/başqa satıcının qiyməti ilə əvəz etmir. Telegram bildirişində satıcı adı göstərilir. Eyni məhsulun fərqli satıcıları eyni hesabda ayrıca izlənə bilər.
 
 ## 8. `check-price` və Telegram secrets
 
