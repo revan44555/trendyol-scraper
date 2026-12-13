@@ -56,11 +56,15 @@ const SUPABASE_ANON_KEY = "YOUR_SUPABASE_PUBLISHABLE_OR_ANON_KEY";
 
 Bu iki dəyər brauzerdə istifadə üçün nəzərdə tutulub. **Service-role key, secret key, database password və Telegram tokenini HTML/JavaScript-ə yerləşdirməyin.**
 
-## 5. TRY→AZN məzənnəsi
+## 5. Məhsul variantının seçilməsi
+
+Məhsul əlavə etmə dialoqu məhsul səhifəsindəki `productGroupId` əsasında Trendyol slicing-attributes endpoint-indən rəng/ölçü qardaş məhsullarını yükləyir. Variant seçildikdə onun təhlükəsiz şəkildə qurulmuş ayrıca Trendyol məhsul linki ilə preview yenidən aparılır; yalnız seçilmiş variantın məhsul ID-si və cari TRY qiyməti izləmə siyahısına yazılır. Variant endpoint-i müvəqqəti əlçatmazdırsa əsas məhsul preview-u işləməyə davam edir və variant siyahısı göstərilmir. Bu mərhələdə alternativ satıcı təklifləri ayrıca izlənmir.
+
+## 6. TRY→AZN məzənnəsi
 
 Dashboard AZN qarşılığını ExchangeRate-API-nin `https://open.er-api.com/v6/latest/TRY` endpoint-indən alır. Bu açarsız endpoint gündəlik yenilənən istinad məzənnəsi qaytarır; cavabın `time_last_update_unix` və `time_next_update_unix` sahələri yoxlanılır. Brauzer cavabı növbəti yenilənmə vaxtına qədər `localStorage`-da keşləyir. Şəbəkə xətasında yalnız 72 saatdan köhnə olmayan keş istifadə edilir; etibarlı məzənnə yoxdursa dashboard AZN məbləğini göstərmir və yeni məhsul yaratmağı məzənnə gələnədək saxlayır. TRY qiymətləri və qiymət tarixçəsi dəyişdirilmir. Məzənnə bankın icra məzənnəsi deyil, gündəlik indikativ göstəricidir. Səhifədə mənbəyə attribution linki göstərilir.
 
-## 6. `manage-products` Edge Function
+## 7. `manage-products` Edge Function
 
 Supabase-ə `supabase/functions/manage-products/index.ts` faylındakı kodu `manage-products` adı ilə deploy edin.
 
@@ -76,7 +80,7 @@ Function aşağıdakı autentifikasiyalı əməliyyatları təmin edir:
 
 Məhsul yaratdıqda ilk qiymət müşahidəsi `price_history` cədvəlinə yazılır. Məhsul preview-u hazırda Türkiyə Trendyol səhifəsində göstərilən əsas/winning offer qiymətini oxuyur; ölçü/rəng variantı və alternativ satıcı seçimi təqdim etmir.
 
-## 7. `check-price` və Telegram secrets
+## 8. `check-price` və Telegram secrets
 
 Mövcud `check-price` Edge Function-u saxlayın və Supabase Function secrets bölməsində bunların mövcudluğunu yoxlayın:
 
@@ -90,7 +94,7 @@ Mövcud `check-price` Edge Function-u saxlayın və Supabase Function secrets b�
 
 Bu function qiymət müşahidəsini və bildiriş outbox event-ini bir DB transaction-da saxlayır. Telegram göndərilməsi ayrıca icra olunur; uğursuz göndərişlər növbəti qiymət yoxlamasında yenidən cəhd edilir. Outbox yalnız service role üçün açıqdır. Telegram `sendMessage` idempotency key qəbul etmədiyindən, Telegram mesajı qəbul etdikdən sonra `sent` statusu yazılmamış proses dayanarsa, lease bitəndən sonra nadir halda təkrar mesaj riski qalır. Outbox tam olaraq bir dəfə göndəriş zəmanəti vermir; göndəriş vəziyyətini, cəhd sayını və xətanı saxlayır.\n\nBu function qiymət müşahidəsini və bildiriş outbox event-ini bir DB transaction-da saxlayır. Telegram göndərilməsi ayrıca icra olunur; uğursuz göndərişlər növbəti qiymət yoxlamasında yenidən cəhd edilir. Outbox yalnız service role üçün açıqdır. Telegram `sendMessage` idempotency key qəbul etmədiyindən, Telegram mesajı qəbul etdikdən sonra `sent` statusu yazılmamış proses dayanarsa, lease bitəndən sonra nadir halda təkrar mesaj riski qalır. Outbox tam olaraq bir dəfə göndəriş zəmanəti vermir; göndəriş vəziyyətini, cəhd sayını və xətanı saxlayır.
 
-## 7. Fərdi Telegram hesabını bağlamaq
+## 9. Fərdi Telegram hesabını bağlamaq
 
 Yeni Telegram əlaqələndirmə axını hər Supabase istifadəçisinə yalnız öz şəxsi Telegram çatını bağlamağa imkan verir.
 
