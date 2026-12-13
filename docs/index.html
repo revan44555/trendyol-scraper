@@ -244,9 +244,9 @@ document.getElementById("telegram-connect-button").addEventListener("click",asyn
   }catch(error){alert(error.message||"Telegram bağlantısı yaradıla bilmədi.");button.textContent="Telegram bağla"}
   finally{button.disabled=false}
 });
-document.getElementById("refresh-button").addEventListener("dblclick",()=>refreshTelegramLinkStatus());
+
 document.getElementById("logout-button").addEventListener("click",async()=>{if(supabase)await supabase.auth.signOut()});
-document.getElementById("refresh-button").addEventListener("click",async()=>{try{await loadData()}catch(e){setStatus("Yeniləmə xətası","bad");console.error(e)}});
+document.getElementById("refresh-button").addEventListener("click",async()=>{try{await loadData();await refreshTelegramLinkStatus()}catch(e){setStatus("Yeniləmə xətası","bad");console.error(e)}});
 document.getElementById("product-select").addEventListener("change",renderChart);document.getElementById("period-select").addEventListener("change",renderChart);
 document.querySelectorAll("[data-view]").forEach(button=>button.addEventListener("click",()=>activateView(button.dataset.view)));
 init().catch(err=>{console.error("Dashboard initialization failed:",err);notice(authMessage,"Dashboard başladılarkən xəta: "+(err.message||String(err)),"error");setStatus("Bağlantı xətası","bad")});
