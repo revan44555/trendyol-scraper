@@ -34,13 +34,23 @@ def required_env(name: str) -> str:
     return value.rstrip("/") if name == "SUPABASE_URL" else value
 
 
-def request_json(url: str, *, method: str = "GET", headers=None, body=None):
+def request_json(
+    url: str,
+    *,
+    method: str = "GET",
+    headers=None,
+    body=None,
+    return_headers: bool = False,
+):
     data = None if body is None else json.dumps(body, ensure_ascii=False).encode("utf-8")
     req = urllib.request.Request(url, data=data, headers=headers or {}, method=method)
     try:
         with urllib.request.urlopen(req, timeout=45) as response:
             raw = response.read().decode("utf-8")
-            return response.status, json.loads(raw) if raw else {}
+            payload = json.loads(raw) if raw else {}
+            if return_headers:
+                return response.status, payload, dict(response.headers.items())
+            return response.status, payload
     except urllib.error.HTTPError as exc:
         raw = exc.read().decode("utf-8", errors="replace")
         raise RuntimeError(f"HTTP {exc.code}: {raw[:1000]}") from None
@@ -48,38 +58,94 @@ def request_json(url: str, *, method: str = "GET", headers=None, body=None):
         raise RuntimeError(f"Network error: {exc.reason}") from None
 
 
+def _content_range_total(response_headers: dict) -> int:
+    """Read the exact total from a PostgREST Content-Range response header."""
+    content_range = next(
+        (value for key, value in response_headers.items() if key.lower() == "content-range"),
+        None,
+    )
+    match = re.fullmatch(r"(?:\\d+-\\d+|\\*)/(\\d+)", str(content_range or "").strip())
+    if not match:
+        raise RuntimeError(
+            "Supabase response did not include an exact Content-Range total; "
+            "refusing to silently skip tracked products."
+        )
+    return int(match.group(1))
+
+
 def fetch_tracked_products(supabase_url: str, headers: dict, page_size: int = 500) -> list:
-    """Fetch every tracked product in bounded PostgREST ranges.
+    """Fetch all tracked products with keyset pagination and exact-count checks.
 
-    PostgREST commonly caps a response at 1,000 rows. Explicit Range headers
-    prevent larger watchlists from being silently truncated by that server cap.
-    Ordering by the unique product ID keeps page boundaries deterministic.
+    PostgREST may return fewer rows than requested when its server-side max-rows
+    limit is lower than page_size. The exact remaining count in Content-Range
+    distinguishes a genuinely final page from a server-truncated page.
+
+    Keyset pagination (id > last_id) avoids offset shifts when earlier rows are
+    deleted while the scan is running. A changing table is not a transactionally
+    consistent snapshot; rows inserted behind the cursor wait until the next run.
     """
-    if not isinstance(page_size, int) or page_size < 1 or page_size > 1000:
-        raise ValueError("page_size must be between 1 and 1000")
+    if type(page_size) is not int or page_size < 1 or page_size > 1000:
+        raise ValueError("page_size must be an integer between 1 and 1000")
 
-    query = urllib.parse.urlencode({
+    base_query = {
         "select": "id,title,url",
         "url": "not.is.null",
         "order": "id.asc",
-    })
-    products_url = f"{supabase_url}/rest/v1/tracked_products?{query}"
+    }
     products = []
-    offset = 0
+    last_id = None
+    seen_ids = set()
 
     while True:
+        query = dict(base_query)
+        if last_id is not None:
+            query["id"] = f"gt.{last_id}"
+        products_url = (
+            f"{supabase_url}/rest/v1/tracked_products?"
+            f"{urllib.parse.urlencode(query)}"
+        )
         page_headers = {
             **headers,
             "Range-Unit": "items",
-            "Range": f"{offset}-{offset + page_size - 1}",
+            "Range": f"0-{page_size - 1}",
+            "Prefer": "count=exact",
         }
-        _, page = request_json(products_url, headers=page_headers)
+        _, page, response_headers = request_json(
+            products_url,
+            headers=page_headers,
+            return_headers=True,
+        )
         if not isinstance(page, list):
             raise RuntimeError("Supabase did not return a product list.")
-        products.extend(page)
-        if len(page) < page_size:
+
+        remaining_count = _content_range_total(response_headers)
+        if remaining_count < len(page):
+            raise RuntimeError("Supabase Content-Range is inconsistent with the returned page.")
+
+        if not page:
+            if remaining_count:
+                raise RuntimeError(
+                    f"Supabase reported {remaining_count} remaining products but returned an empty page."
+                )
             break
-        offset += page_size
+
+        for product in page:
+            if not isinstance(product, dict):
+                raise RuntimeError("Supabase returned a malformed tracked-product row.")
+            product_id = product.get("id")
+            if not isinstance(product_id, str) or not product_id:
+                raise RuntimeError("Supabase returned a tracked product without a valid ID.")
+            if product_id in seen_ids or (last_id is not None and product_id <= last_id):
+                raise RuntimeError("Supabase pagination returned a duplicate or out-of-order product ID.")
+            seen_ids.add(product_id)
+            last_id = product_id
+            products.append(product)
+
+        # This page may be shorter than requested because PostgREST's configured
+        # max-rows is lower than page_size. Continue until exact remaining count
+        # proves that every row in this keyset query was returned.
+        if len(page) >= remaining_count:
+            break
 
     return products
 
