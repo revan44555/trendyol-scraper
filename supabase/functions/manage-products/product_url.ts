@@ -19,7 +19,7 @@ export function validateProductUrl(raw: string): { url: string; productId: strin
   } catch {
     throw new AppError("Düzgün Trendyol məhsul linki daxil edin.");
   }
-  if (parsed.protocol !== "https:" || (parsed.port && parsed.port !== "443") || !isTrendyolHost(parsed.hostname)) {
+  if (parsed.protocol !== "https:" || (parsed.port && parsed.port !== "443") || parsed.username || parsed.password || !isTrendyolHost(parsed.hostname)) {
     throw new AppError("Yalnız HTTPS Trendyol məhsul linkləri qəbul edilir.");
   }
 
