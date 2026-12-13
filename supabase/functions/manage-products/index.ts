@@ -195,7 +195,7 @@ async function fetchProduct(rawUrl: string) {
 }
 
 async function fetchVariantOptions(productId: string, groupId: string) {
-  if (!/^\\d{1,20}$/.test(groupId) || /^0+$/.test(groupId)) return [];
+  if (!/^\d{1,20}$/.test(groupId) || /^0+$/.test(groupId)) return [];
   const endpoint = new URL(
     "https://apigw.trendyol.com/discovery-storefront-trproductgw-service/api/slicing-attributes/product-group/" +
       groupId + "/slicing-attributes",
