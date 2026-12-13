@@ -27,7 +27,7 @@ async function resolveProductUrl(raw: string): Promise<{ url: string; productId:
   if (parsed.protocol !== "https:" || (parsed.port && parsed.port !== "443")) {
     throw new AppError("Yalnız HTTPS Trendyol məhsul linkləri qəbul edilir.");
   }
-  if (host === "ty.gl" || host.endsWith(".ty.gl")) {
+  if (isShortLinkHost(host)) {
     let target = parsed.toString();
     for (let hop = 0; hop < 5; hop++) {
       const current = new URL(target);
