@@ -50,25 +50,36 @@ python -m pip install -r requirements.txt
 python run.py
 ```
 
-API standart olaraq `http://localhost:8000` ünvanında işləyir. API hazırda autentifikasiya və rate-limit tətbiq etmir; `HOST=0.0.0.0` ilə birbaşa internetə açmayın. Public deployment üçün əvvəlcə API key/JWT autentifikasiyası, rate limiting və reverse-proxy qoruması qurun. Sınaq sorğusu:
+API standart olaraq `http://localhost:8000` ünvanında işləyir. Loopback ünvanında (`127.0.0.1`, `::1`, `localhost`) API key olmadan lokal inkişaf mümkündür. API hər IP üçün standart olaraq 60 saniyə ərzində 60 sorğuya icazə verir.
+
+### Public və ya şəbəkəyə açıq deployment
+
+Qeyri-loopback interfeysə bind etmək üçün `API_KEY` məcburidir. Açar konfiqurasiya edildikdə bütün scraper endpoint-ləri (health endpoint-i istisna olmaqla) `Authorization: Bearer <API_KEY>` başlığı tələb edir. Müqayisə constant-time qaydada aparılır.
 
 ```bash
-curl "http://localhost:8000/products/details?product=905790695"
+export HOST=0.0.0.0
+export API_KEY='uzun-təsadüfi-və-məxfi-açar'
+export RATE_LIMIT_REQUESTS=60
+export RATE_LIMIT_WINDOW_SECONDS=60
+python run.py
 ```
 
-Sağlamlıq yoxlaması:
+`API_KEY` dəyərini source control-a, README-yə, HTML/JavaScript-ə və ya client-side tətbiqə yerləşdirməyin. Onu yalnız server mühit dəyişəni və ya secret manager vasitəsilə ötürün. Rate limiter prosesdaxilidir və bir server instansiyası üçün nəzərdə tutulub; çoxinstansiyalı deployment-da reverse proxy/API gateway səviyyəsində paylaşılan rate limiting də qurulmalıdır. Proxy arxasında real client IP-ni düzgün ötürən etibarlı proxy konfiqurasiyası tələb olunur.
+
+Sağlamlıq yoxlaması autentifikasiyasızdır:
 
 ```bash
 curl "http://localhost:8000/health"
 ```
 
-Portu dəyişmək üçün:
+Qorunan endpoint nümunəsi:
 
 ```bash
-PORT=9000 python run.py
+curl -H "Authorization: Bearer $API_KEY" \
+  "http://localhost:8000/products/details?product=905790695"
 ```
 
-Proxy yalnız ehtiyac olduqda `TRENDYOL_PROXY` mühit dəyişəni ilə verilə bilər.
+Portu dəyişmək üçün `PORT=9000 python run.py` istifadə edin. Proxy yalnız ehtiyac olduqda `TRENDYOL_PROXY` mühit dəyişəni ilə verilə bilər.
 
 ### API endpoint-ləri
 
