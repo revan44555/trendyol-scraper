@@ -19,20 +19,120 @@ const money = (value: number) =>
   new Intl.NumberFormat("az-AZ", { minimumFractionDigits: 2, maximumFractionDigits: 2 }).format(value);
 
 async function sendTelegram(token: string, chatId: string, text: string) {
-  const response = await fetch(`https://api.telegram.org/bot${token}/sendMessage`, {
-    method: "POST",
-    headers: { "Content-Type": "application/json" },
-    body: JSON.stringify({
-      chat_id: chatId,
-      text,
-      parse_mode: "HTML",
-      disable_web_page_preview: true,
-    }),
-  });
-  const result = await response.json();
-  if (!response.ok || result.ok !== true) {
-    throw new Error("Telegram mesajı göndərilmədi.");
+  const controller = new AbortController();
+  const timeout = setTimeout(() => controller.abort(), 10_000);
+  try {
+    const response = await fetch(`https://api.telegram.org/bot${token}/sendMessage`, {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({
+        chat_id: chatId,
+        text,
+        parse_mode: "HTML",
+        disable_web_page_preview: true,
+      }),
+      signal: controller.signal,
+    });
+    const result = await response.json().catch(() => null);
+    if (!response.ok || result?.ok !== true) {
+      throw new Error("Telegram mesajı göndərilmədi.");
+    }
+  } finally {
+    clearTimeout(timeout);
   }
+}
+
+async function sha256Hex(value: string): Promise<string> {
+  const digest = await crypto.subtle.digest("SHA-256", new TextEncoder().encode(value));
+  return Array.from(new Uint8Array(digest), (byte) => byte.toString(16).padStart(2, "0")).join("");
+}
+
+async function deliverPendingNotifications(
+  supabase: ReturnType<typeof createClient>,
+  productId: string,
+  destinationChatId: string | null,
+  botToken: string,
+) {
+  if (!destinationChatId) return { sentEventKeys: [] as string[], pending: 0 };
+
+  const { data: rows, error } = await supabase
+    .from("notification_outbox")
+    .select("id,event_key,status,destination_chat_id,message_text")
+    .eq("product_id", productId)
+    .neq("status", "sent")
+    .order("created_at", { ascending: true })
+    .limit(20);
+  if (error) throw new Error("Pending Telegram notifications could not be loaded.");
+
+  const sentEventKeys: string[] = [];
+  let pending = rows?.length ?? 0;
+  if (!botToken) return { sentEventKeys, pending };
+
+  for (const row of rows ?? []) {
+    if (row.status === "pending" && row.destination_chat_id !== destinationChatId) {
+      const { error: destinationError } = await supabase
+        .from("notification_outbox")
+        .update({ destination_chat_id: destinationChatId, updated_at: new Date().toISOString() })
+        .eq("id", row.id)
+        .eq("status", "pending");
+      if (destinationError) throw new Error("Pending notification destination could not be updated.");
+    }
+
+    const { data: claimData, error: claimError } = await supabase.rpc(
+      "claim_notification_outbox",
+      { p_outbox_id: row.id },
+    );
+    if (claimError) throw new Error("Pending notification could not be claimed.");
+    const claimed = Array.isArray(claimData) ? claimData[0] : claimData;
+    if (!claimed) continue;
+
+    if (claimed.destination_chat_id !== destinationChatId) {
+      const { error: destinationError } = await supabase
+        .from("notification_outbox")
+        .update({ destination_chat_id: destinationChatId, updated_at: new Date().toISOString() })
+        .eq("id", claimed.id)
+        .eq("status", "sending");
+      if (destinationError) throw new Error("Claimed notification destination could not be updated.");
+    }
+
+    try {
+      await sendTelegram(botToken, destinationChatId, claimed.message_text);
+    } catch (error) {
+      const message = error instanceof Error ? error.message : "Telegram delivery failed.";
+      const { error: retryError } = await supabase
+        .from("notification_outbox")
+        .update({
+          status: "pending",
+          lease_expires_at: null,
+          last_error: message.slice(0, 500),
+          updated_at: new Date().toISOString(),
+        })
+        .eq("id", claimed.id)
+        .eq("status", "sending");
+      if (retryError) console.error("Could not return notification to pending state:", retryError);
+      continue;
+    }
+
+    const { error: sentError } = await supabase
+      .from("notification_outbox")
+      .update({
+        status: "sent",
+        sent_at: new Date().toISOString(),
+        lease_expires_at: null,
+        last_error: null,
+        updated_at: new Date().toISOString(),
+      })
+      .eq("id", claimed.id)
+      .eq("status", "sending");
+    if (sentError) {
+      console.error("Telegram accepted the message but outbox acknowledgement failed:", sentError);
+      continue;
+    }
+    sentEventKeys.push(String(claimed.event_key));
+    pending = Math.max(0, pending - 1);
+  }
+
+  return { sentEventKeys, pending };
 }
 
 function targetMessage(title: string, url: string, newPrice: number, priceAzn: number,
@@ -144,72 +244,51 @@ Deno.serve(async (req) => {
       }, 202);
     }
 
-    let notified = false;
-    if (decision.notificationType && destinationChatId) {
-      if (!botToken) throw new Error("TELEGRAM_BOT_TOKEN is not configured.");
-      if (decision.notificationType === "target") {
-        await sendTelegram(botToken, destinationChatId,
-          targetMessage(title, url, newPrice, priceAzn, targetPrice!, oldPrice));
-        notified = true;
-      } else if (decision.notificationType === "price_change") {
-        await sendTelegram(botToken, destinationChatId,
-          priceChangeMessage(title, url, oldPrice!, newPrice, priceAzn,
-            decision.changePct, decision.delta, targetPrice));
-        notified = true;
+    const notificationPayload = decision.notificationType && destinationChatId
+      ? {
+        event_key: await sha256Hex([
+          productId,
+          String(product.updated_at ?? ""),
+          decision.notificationType,
+          oldPrice === null ? "initial" : String(oldPrice),
+          String(newPrice),
+        ].join("|")),
+        user_id: product.user_id ? String(product.user_id) : null,
+        notification_type: decision.notificationType,
+        old_price_tl: oldPrice,
+        destination_chat_id: destinationChatId,
+        message_text: decision.notificationType === "target"
+          ? targetMessage(title, url, newPrice, priceAzn, targetPrice!, oldPrice)
+          : priceChangeMessage(title, url, oldPrice!, newPrice, priceAzn,
+            decision.changePct, decision.delta, targetPrice),
       }
-    }
+      : null;
 
-    // 2. Persist the new state. If this write fails after Telegram accepted the alert,
-    //    the next run may send it again (at-least-once; an outbox would remove this).
-    const update: Record<string, unknown> = {
-      current_price_tl: newPrice,
-      updated_at: new Date().toISOString(),
-    };
-    if (decision.nextLastNotifiedPrice !== undefined &&
-      (!decision.notificationType || notified)) {
-      update.last_notified_price_tl = decision.nextLastNotifiedPrice;
-    }
-    const { error: updateError } = await supabase
-      .from("tracked_products")
-      .update(update)
-      .eq("id", productId);
-    if (updateError) throw new Error("Product price could not be updated.");
-
-    // 3. Record the observation for the dashboard chart. Written after the state
-    //    update so a failed alert never leaves a phantom history point behind.
-    const { error: historyError } = await supabase.from("price_history").insert({
-      product_id: productId,
-      price_tl: newPrice,
+    // Atomically insert the outbox event, update the latest product snapshot and
+    // target marker, and record the price history point.
+    const { error: recordError } = await supabase.rpc("record_price_observation", {
+      p_product_id: productId,
+      p_new_price_tl: newPrice,
+      p_update_last_notified: decision.nextLastNotifiedPrice !== undefined,
+      p_last_notified_price_tl: decision.nextLastNotifiedPrice === undefined
+        ? null
+        : decision.nextLastNotifiedPrice,
+      p_notification: notificationPayload,
     });
-    if (historyError) {
-      // Keep the full Postgres error in protected Edge Function logs. The response
-      // includes a redacted diagnostic so the scheduler's CI log identifies the
-      // failing constraint/column without exposing product UUIDs or row values.
-      const redactDiagnostic = (value: string | null | undefined) => value
-        ? value
-          .replace(/[0-9a-f]{8}-[0-9a-f]{4}-[1-8][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}/gi, "[redacted-uuid]")
-          .replace(/Key \([^)]*\)=\([^)]*\)/gi, "Key [redacted]")
-        : null;
-      const diagnostic = {
-        stage: "price_history.insert",
-        code: historyError.code || null,
-        message: redactDiagnostic(historyError.message),
-        details: redactDiagnostic(historyError.details),
-        hint: redactDiagnostic(historyError.hint),
-      };
-      console.error("check-price database write failed:", diagnostic, {
-        // Full server-side error is retained for investigation in Supabase logs.
-        message: historyError.message,
-        details: historyError.details,
-        hint: historyError.hint,
-      });
-      return json({
-        ok: false,
-        error: "Price history could not be saved.",
-        diagnostic,
-      }, 500);
+    if (recordError) {
+      console.error("Price observation transaction failed:", recordError);
+      throw new Error("Price observation and notification could not be saved.");
     }
 
+    const delivery = await deliverPendingNotifications(
+      supabase,
+      productId,
+      destinationChatId,
+      botToken,
+    );
+    const notified = notificationPayload
+      ? delivery.sentEventKeys.includes(notificationPayload.event_key)
+      : false;
     return json({
       ok: true,
       product_id: productId,
@@ -221,6 +300,7 @@ Deno.serve(async (req) => {
       change_percent: Number(decision.changePct.toFixed(2)),
       filtered_below_3_percent: decision.changed && decision.changePct < 3 && !decision.targetAlert,
       notified,
+      notification_pending: delivery.pending > 0,
       notification_skipped: Boolean(decision.notificationType && !destinationChatId),
       notification_type: decision.notificationType,
     });
