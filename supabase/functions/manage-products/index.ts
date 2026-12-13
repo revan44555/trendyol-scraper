@@ -224,6 +224,13 @@ Deno.serve(async (req) => {
     const body = await req.json();
     const action = String(body.action || "");
 
+    if (action === "telegram-link-unlink") {
+      const { data, error } = await admin.from("telegram_chat_links")
+        .delete().eq("user_id", userId).select("user_id").maybeSingle();
+      if (error) throw error;
+      return json({ ok: true, unlinked: Boolean(data) });
+    }
+
     if (action === "telegram-link-status") {
       const { data, error } = await admin.from("telegram_chat_links")
         .select("telegram_username,first_name,linked_at")
