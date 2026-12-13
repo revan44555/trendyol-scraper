@@ -1,23 +1,24 @@
-"""Configuration for the Trendyol Scraper. Everything can be set with an
-environment variable; the defaults work out of the box.
+"""Configuration for the Trendyol Scraper.
 
-    PORT            port the API listens on (default 8000)
-    TRENDYOL_PROXY  proxy URL for every request, e.g. http://user:pass@host:port
-                    (default: none — direct). Trendyol answered every endpoint
-                    from a plain cloud server IP with no proxy, so you very
-                    likely don't need this. Set it only if you start seeing
-                    failures at high volume.
+    PORT                       port the API listens on (default 8000)
+    API_KEY                    optional Bearer token for API endpoints
+    RATE_LIMIT_REQUESTS        requests per client IP in the rolling window (default 60)
+    RATE_LIMIT_WINDOW_SECONDS  rolling rate-limit window (default 60)
+    TRENDYOL_PROXY             optional proxy URL
 
-Everything else below is a plain constant with a working default — edit it
-here if you need to.
+The API key is optional for loopback-only development. run.py refuses to bind
+to a non-loopback interface unless API_KEY is configured.
 """
 import os
 
 PORT = int(os.environ.get("PORT", "8000"))
+API_KEY = os.environ.get("API_KEY", "").strip()
+RATE_LIMIT_REQUESTS = max(1, int(os.environ.get("RATE_LIMIT_REQUESTS", "60")))
+RATE_LIMIT_WINDOW_SECONDS = max(1, int(os.environ.get("RATE_LIMIT_WINDOW_SECONDS", "60")))
 
 # Retry policy for transport errors and blocks (every request).
 MAX_RETRIES = 3
-RETRY_BACKOFF = 2          # seconds, multiplied by the attempt number
+RETRY_BACKOFF = 2
 
 TRENDYOL_PROXY = os.environ.get("TRENDYOL_PROXY") or None
 

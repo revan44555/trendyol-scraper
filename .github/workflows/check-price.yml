@@ -79,6 +79,7 @@ jobs:
         run: |
           deno check supabase/functions/check-price/index.ts
           deno check supabase/functions/manage-products/index.ts
+          deno check supabase/functions/telegram-link/index.ts
 
       - name: Run Edge Function unit tests
         run: |

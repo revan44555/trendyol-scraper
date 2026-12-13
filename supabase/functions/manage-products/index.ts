@@ -1,8 +1,9 @@
 import { createClient } from "https://esm.sh/@supabase/supabase-js@2";
 import { AppError } from "./errors.ts";
-import { isTrendyolHost, validateProductUrl } from "./product_url.ts";
+import { isShortLinkHost, isTrendyolHost, validateProductUrl } from "./product_url.ts";
 
 const ALLOWED_ORIGIN = "https://revan44555.github.io";
+const MAX_TARGET_PRICE_TL = 10_000_000;
 const corsHeaders = {
   "Access-Control-Allow-Origin": ALLOWED_ORIGIN,
   "Access-Control-Allow-Headers": "authorization, x-client-info, apikey, content-type",
@@ -24,15 +25,15 @@ async function resolveProductUrl(raw: string): Promise<{ url: string; productId:
     throw new AppError("Düzgün Trendyol məhsul linki daxil edin.");
   }
   const host = parsed.hostname.toLowerCase();
-  if (parsed.protocol !== "https:" || (parsed.port && parsed.port !== "443")) {
+  if (parsed.protocol !== "https:" || (parsed.port && parsed.port !== "443") || parsed.username || parsed.password) {
     throw new AppError("Yalnız HTTPS Trendyol məhsul linkləri qəbul edilir.");
   }
-  if (host === "ty.gl" || host.endsWith(".ty.gl")) {
+  if (isShortLinkHost(host)) {
     let target = parsed.toString();
     for (let hop = 0; hop < 5; hop++) {
       const current = new URL(target);
       const currentHost = current.hostname.toLowerCase();
-      if ((current.port && current.port !== "443") || !(currentHost === "ty.gl" || currentHost.endsWith(".ty.gl") || isTrendyolHost(currentHost))) {
+      if ((current.port && current.port !== "443") || current.username || current.password || !(isShortLinkHost(currentHost) || isTrendyolHost(currentHost))) {
         throw new AppError("Qısa link etibarlı Trendyol ünvanına yönləndirmir.");
       }
       if (isTrendyolHost(currentHost)) return validateProductUrl(target);
@@ -115,7 +116,7 @@ async function fetchProduct(rawUrl: string) {
 
   for (let hop = 0; hop <= 5; hop++) {
     const parsed = new URL(target);
-    if (parsed.protocol !== "https:" || !isTrendyolHost(parsed.hostname)) {
+    if (parsed.protocol !== "https:" || (parsed.port && parsed.port !== "443") || parsed.username || parsed.password || !isTrendyolHost(parsed.hostname)) {
       throw new AppError("Trendyol yönləndirməsi etibarlı domenə aparmır.");
     }
     response = await fetch(target, {
@@ -144,7 +145,7 @@ async function fetchProduct(rawUrl: string) {
     );
   }
   const finalUrl = new URL(response.url || target);
-  if (finalUrl.protocol !== "https:" || !isTrendyolHost(finalUrl.hostname)) {
+  if (finalUrl.protocol !== "https:" || (finalUrl.port && finalUrl.port !== "443") || finalUrl.username || finalUrl.password || !isTrendyolHost(finalUrl.hostname)) {
     throw new AppError("Trendyol cavabı etibarlı domenə aid deyil.", 502);
   }
   const html = await response.text();
@@ -222,6 +223,46 @@ Deno.serve(async (req) => {
 
     const body = await req.json();
     const action = String(body.action || "");
+
+    if (action === "telegram-link-unlink") {
+      const { data, error } = await admin.from("telegram_chat_links")
+        .delete().eq("user_id", userId).select("user_id").maybeSingle();
+      if (error) throw error;
+      return json({ ok: true, unlinked: Boolean(data) });
+    }
+
+    if (action === "telegram-link-status") {
+      const { data, error } = await admin.from("telegram_chat_links")
+        .select("telegram_username,first_name,linked_at")
+        .eq("user_id", userId).maybeSingle();
+      if (error) throw error;
+      return json({ ok: true, linked: Boolean(data), link: data || null });
+    }
+
+    if (action === "telegram-link-start") {
+      const botUsername = (Deno.env.get("TELEGRAM_BOT_USERNAME") || "").replace(/^@/, "").trim();
+      if (!/^[A-Za-z0-9_]{5,32}$/.test(botUsername)) {
+        throw new AppError("Telegram bot username serverdə konfiqurasiya edilməyib.", 503);
+      }
+      const bytes = crypto.getRandomValues(new Uint8Array(32));
+      const challenge = Array.from(bytes, (byte) => byte.toString(16).padStart(2, "0")).join("");
+      const digest = await crypto.subtle.digest("SHA-256", new TextEncoder().encode(challenge));
+      const tokenHash = Array.from(new Uint8Array(digest), (byte) => byte.toString(16).padStart(2, "0")).join("");
+      const expiresAt = new Date(Date.now() + 10 * 60 * 1000).toISOString();
+      const { error } = await admin.from("telegram_link_tokens").upsert({
+        user_id: userId,
+        token_hash: tokenHash,
+        expires_at: expiresAt,
+        created_at: new Date().toISOString(),
+      }, { onConflict: "user_id" });
+      if (error) throw error;
+      return json({
+        ok: true,
+        url: `https://t.me/${botUsername}?start=${challenge}`,
+        expires_at: expiresAt,
+      });
+    }
+
     if (action === "preview") {
       const product = await fetchProduct(String(body.url || ""));
       return json({ ok: true, product });
@@ -230,8 +271,8 @@ Deno.serve(async (req) => {
     if (action === "create") {
       const targetPrice = Number(body.target_price_tl);
       const rate = Number(body.tl_to_azn_rate ?? 0.05);
-      if (!Number.isFinite(targetPrice) || targetPrice <= 0) {
-        return json({ ok: false, error: "Hədəf qiymət sıfırdan böyük olmalıdır." }, 400);
+      if (!Number.isFinite(targetPrice) || targetPrice <= 0 || targetPrice > MAX_TARGET_PRICE_TL) {
+        return json({ ok: false, error: "Hədəf qiymət 0 ilə 10000000 TL arasında olmalıdır." }, 400);
       }
       if (!Number.isFinite(rate) || rate <= 0 || rate > 10) {
         return json({ ok: false, error: "TL/AZN məzənnəsi etibarlı deyil." }, 400);
@@ -258,7 +299,14 @@ Deno.serve(async (req) => {
         last_notified_price_tl: null,
         updated_at: new Date().toISOString(),
       });
-      if (insertError) throw insertError;
+      if (insertError) {
+        // The pre-insert duplicate lookup is advisory; concurrent requests can
+        // still race against the unique index. Convert that race into a conflict.
+        if (insertError.code === "23505") {
+          return json({ ok: false, error: "Bu məhsul artıq izləmə siyahınızdadır." }, 409);
+        }
+        throw insertError;
+      }
 
       const { error: historyError } = await admin.from("price_history").insert({
         product_id: productId,
@@ -278,16 +326,26 @@ Deno.serve(async (req) => {
 
     if (action === "update") {
       const targetPrice = Number(body.target_price_tl);
-      if (!Number.isFinite(targetPrice) || targetPrice <= 0) {
-        return json({ ok: false, error: "Hədəf qiymət sıfırdan böyük olmalıdır." }, 400);
+      if (!Number.isFinite(targetPrice) || targetPrice <= 0 || targetPrice > MAX_TARGET_PRICE_TL) {
+        return json({ ok: false, error: "Hədəf qiymət 0 ilə 10000000 TL arasında olmalıdır." }, 400);
       }
       const { data, error } = await admin.from("tracked_products")
-        .update({ target_price_tl: targetPrice, updated_at: new Date().toISOString() })
-        .eq("id", productId).eq("user_id", userId)
-        .select("id,target_price_tl").maybeSingle();
+        .select("id,target_price_tl,last_notified_price_tl")
+        .eq("id", productId).eq("user_id", userId).maybeSingle();
       if (error) throw error;
       if (!data) return json({ ok: false, error: "Məhsul tapılmadı və ya bu hesaba aid deyil." }, 404);
-      return json({ ok: true, product: data });
+      const update: Record<string, unknown> = {
+        target_price_tl: targetPrice,
+        updated_at: new Date().toISOString(),
+      };
+      if (Number(data.target_price_tl) !== targetPrice) update.last_notified_price_tl = null;
+      const { data: updated, error: updateError } = await admin.from("tracked_products")
+        .update(update)
+        .eq("id", productId).eq("user_id", userId)
+        .select("id,target_price_tl,last_notified_price_tl").maybeSingle();
+      if (updateError) throw updateError;
+      if (!updated) return json({ ok: false, error: "Məhsul tapılmadı və ya bu hesaba aid deyil." }, 404);
+      return json({ ok: true, product: updated });
     }
 
     if (action === "delete") {

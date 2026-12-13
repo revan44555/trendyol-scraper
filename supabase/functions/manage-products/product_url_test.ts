@@ -1,5 +1,5 @@
 import { deepEqual, throws } from "node:assert/strict";
-import { validateProductUrl } from "./product_url.ts";
+import { isShortLinkHost, validateProductUrl } from "./product_url.ts";
 
 Deno.test("accepts a standard Trendyol product link", () => {
   deepEqual(validateProductUrl("https://www.trendyol.com/brand/product-p-123456?boutiqueId=1#x"), {
@@ -32,6 +32,17 @@ Deno.test("rejects lookalike and foreign hosts", () => {
 Deno.test("rejects http, unusual ports and links without a product id", () => {
   throws(() => validateProductUrl("http://www.trendyol.com/x-p-123456"));
   throws(() => validateProductUrl("https://www.trendyol.com:8443/x-p-123456"));
+  throws(() => validateProductUrl("https://user:pass@www.trendyol.com/x-p-123456"));
   throws(() => validateProductUrl("https://www.trendyol.com/brand/no-id"));
   throws(() => validateProductUrl("not a url"));
+});
+
+
+Deno.test("allows only the expected short-link redirect domains", () => {
+  for (const host of ["ty.gl", "go.ty.gl", "adj.st", "track.adj.st"]) {
+    if (!isShortLinkHost(host)) throw new Error(`Expected ${host} to be allowed`);
+  }
+  for (const host of ["evil.example", "adj.st.evil.example", "notty.gl"]) {
+    if (isShortLinkHost(host)) throw new Error(`Unexpectedly allowed ${host}`);
+  }
 });

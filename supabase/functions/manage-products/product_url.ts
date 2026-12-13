@@ -5,6 +5,13 @@ export function isTrendyolHost(host: string) {
   return /(^|\.)trendyol\.(com|ae|sa)$/i.test(host);
 }
 
+// Trendyol short links may pass through Adjust before reaching the product page.
+// Every redirect destination is revalidated before the next network request.
+export function isShortLinkHost(host: string) {
+  return host === "ty.gl" || host.endsWith(".ty.gl") ||
+    host === "adj.st" || host.endsWith(".adj.st");
+}
+
 export function validateProductUrl(raw: string): { url: string; productId: string } {
   let parsed: URL;
   try {
@@ -12,7 +19,7 @@ export function validateProductUrl(raw: string): { url: string; productId: strin
   } catch {
     throw new AppError("Düzgün Trendyol məhsul linki daxil edin.");
   }
-  if (parsed.protocol !== "https:" || (parsed.port && parsed.port !== "443") || !isTrendyolHost(parsed.hostname)) {
+  if (parsed.protocol !== "https:" || (parsed.port && parsed.port !== "443") || parsed.username || parsed.password || !isTrendyolHost(parsed.hostname)) {
     throw new AppError("Yalnız HTTPS Trendyol məhsul linkləri qəbul edilir.");
   }
 

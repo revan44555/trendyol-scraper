@@ -17,6 +17,7 @@ SQL Editor-də migration fayllarını aşağıdakı ardıcıllıqla tətbiq edin
 - `202612130001_price_history.sql` — qiymət tarixçəsi cədvəlini/indeksini yaradır və server tərəfdə yazma üçün `service_role` INSERT icazəsini verir. Əgər cədvəl artıq mövcuddursa, onu silməyin və yenidən yaratmayın.
 - `202612130002_secure_dashboard_read_access.sql` — `user_id`, tarixçə foreign key/RLS siyasətləri və authenticated oxu icazələrini qurur.
 - `202612130003_product_management.sql` — `image_url` və `trendyol_product_id` sütunlarını, məhsul sahibinə görə indeksləri və eyni Trendyol məhsulunun eyni istifadəçi tərəfindən təkrar izlənməsini önləyən unique index-i əlavə edir.
+- `202612130004_telegram_user_links.sql` — təsdiqlənmiş Telegram chat əlaqələri və 10 dəqiqəlik birdəfəlik link tokenləri üçün cədvəlləri yaradır. Brauzer rollarına bu cədvəllərə birbaşa giriş verilmir.
 
 Hər faylın tam məzmununu SQL Editor-ə ayrıca köçürüb icra edin və nəticənin uğurlu olduğunu yoxlayın. Bu migration-lar mövcud məhsul və qiymət tarixçəsi sətirlərini silmək üçün nəzərdə tutulmayıb.
 
@@ -79,26 +80,57 @@ Mövcud `check-price` Edge Function-u saxlayın və Supabase Function secrets b�
 - `TELEGRAM_BOT_TOKEN`
 - `TELEGRAM_CHAT_ID`
 - `SCHEDULER_SECRET` — GitHub Actions-dakı `SCHEDULER_SECRET` ilə eyni uzun təsadüfi dəyər (məs. `openssl rand -hex 32`).
+- `TELEGRAM_WEBHOOK_SECRET` — Telegram webhook sorğularının `x-telegram-bot-api-secret-token` başlığında göndərdiyi ayrıca təsadüfi secret.
+- `TELEGRAM_BOT_USERNAME` — botun `@` işarəsi olmadan username-i (məs. `MyPriceAlertBot`).
 
 Bu function qiymət müşahidəsini tarixçəyə yazır, qiymət dəyişikliyi/hədəf şərtini yoxlayır və uyğun bildirişi Telegram-a göndərir. Telegram mesajı uğurla qəbul edilmədən məhsulun cari qiyməti yenilənmir; DB yenilənməsi uğursuz olarsa təkrar bildiriş ehtimalı mövcuddur.
 
-## 7. Telegram bildirişlərinin hazırkı məhdudiyyəti
+## 7. Fərdi Telegram hesabını bağlamaq
+
+Yeni Telegram əlaqələndirmə axını hər Supabase istifadəçisinə yalnız öz şəxsi Telegram çatını bağlamağa imkan verir.
+
+1. Supabase SQL Editor-də `202612130004_telegram_user_links.sql` migration-ını tətbiq edin.
+2. Supabase Edge Function secrets bölməsində `TELEGRAM_BOT_TOKEN`, `TELEGRAM_BOT_USERNAME` və `TELEGRAM_WEBHOOK_SECRET` dəyərlərini təyin edin. Webhook secret yaratmaq üçün `openssl rand -hex 32` istifadə edin.
+3. `telegram-link` Edge Function-u deploy edin. `supabase/config.toml` daxilində bu function üçün `verify_jwt = false` olmalıdır: Telegram webhook Supabase JWT deyil, öz secret header-ını göndərir; function həmin header-ı constant-time müqayisə ilə yoxlayır.
+4. Telegram bot webhook-unu aşağıdakı kimi qurun (project URL və secret dəyərlərini öz mühitinizdən götürün):
+
+```bash
+curl -X POST "https://api.telegram.org/bot$TELEGRAM_BOT_TOKEN/setWebhook" \
+  -d "url=$SUPABASE_URL/functions/v1/telegram-link" \
+  -d "secret_token=$TELEGRAM_WEBHOOK_SECRET"
+```
+
+5. Dashboard-a daxil olun və **Telegram bağla** düyməsini basın. Açılan Telegram botunda **Start** düyməsini basın. Token 10 dəqiqə ərzində etibarlıdır və birdəfəlik istifadə olunur.
+6. Dashboard-u yeniləyin. Telegram statusu bağlı hesabı göstərməlidir.
+
+Webhook-u yoxlamaq üçün Telegram Bot API `getWebhookInfo` metodundan istifadə edin. Bot tokenini heç vaxt brauzerə və ya repository-yə yazmayın.
+
+`check-price` artıq `tracked_products.user_id` vasitəsilə sahibin təsdiqlənmiş Telegram chat ID-sini tapır. İstifadəçi Telegram-ı bağlamayıbsa və həmin məhsul üçün bildiriş yaranıbsa, qiymət snapshot-u irəli çəkilmir; növbəti scheduler run eyni bildirişi yenidən yoxlayır. Beləliklə, bildiriş linkləmədən əvvəl yaranıbsa itmir. Sahibə bağlı məhsullar üçün qlobal `TELEGRAM_CHAT_ID` fallback kimi istifadə edilmir; bu dəyişən yalnız köhnə, `user_id`-si olmayan sətirlər üçündür.
+
+Telegram hesabını başqa dashboard istifadəçisinə bağlamaq olmaz: chat ID unikal saxlanılır. Dashboard-da **Telegram ayır** əməliyyatı yalnız daxil olmuş istifadəçinin öz əlaqəsini silir. Başqa hesaba keçirmək üçün əvvəlki hesab sahibi əlaqəni ayırmalı, sonra yeni hesabdan yenidən təsdiq linki yaradılmalıdır.
+
+## 8. Legacy Telegram konfiqurasiyası
+
+Köhnə, istifadəçi sahibinə bağlanmamış (`user_id IS NULL`) məhsullar üçün `TELEGRAM_CHAT_ID` hələlik geriyə uyğunluq məqsədilə saxlanıla bilər. İstifadəçi hesabına bağlı məhsullarda bildiriş yalnız həmin istifadəçinin təsdiqlənmiş Telegram chat-ına göndərilir.
 
 Hazırkı `check-price` implementasiyası bütün məhsullar üçün bir ümumi `TELEGRAM_CHAT_ID` istifadə edir. Bu, fərdi istifadəçi bildirişləri deyil. Bir neçə Auth istifadəçisi məhsul izləyirsə, bildirişlər eyni Telegram çatına gedə bilər. Çoxistifadəçili istifadəyə keçməzdən əvvəl hər istifadəçi üçün ayrıca, təsdiqlənmiş Telegram chat əlaqəsi və istifadəçi səviyyəli bildiriş parametrləri qurulmalıdır. Bu əlaqə qurulmayıbsa, real istifadəçilərin şəxsi məhsul izləməsi üçün ümumi Telegram botunu aktiv etməyin.
 
-## 8. GitHub Actions secrets və plan
+## 9. GitHub Actions secrets və plan
 
 GitHub repository → **Settings → Secrets and variables → Actions** bölməsində aşağıdakı repository secrets-ləri yaradın:
 
 - `SUPABASE_URL`
 - `SUPABASE_SERVICE_ROLE_KEY`
 - `SCHEDULER_SECRET`
+- `SUPABASE_ACCESS_TOKEN` — Supabase account access token. Required by `.github/workflows/deploy-edge-functions.yml` to deploy both Edge Functions after a push to `master` or a manual workflow run.
+
+If `SUPABASE_ACCESS_TOKEN` is missing or lacks access to the configured project, the Edge Function deployment workflow will fail. The project reference is configured as `gmckzuwjjjqpokqygqbn` in that workflow.
 
 Workflow `.github/workflows/check-price.yml` hər 3 saatdan bir UTC vaxtı ilə saatın 17-ci dəqiqəsində işləyir. Qiymət yoxlama addımı Python scraper-i işə salır, nəticələri `bridge_check_price.py` vasitəsilə Supabase-ə ötürür. Telegram bildirişini mövcud `check-price` Edge Function göndərir.
 
 Workflow-u GitHub Actions səhifəsindən manual başlatmaq mümkündür. Manual run zamanı `run_price_check` seçimi aktivdirsə, canlı qiymət yoxlaması və uyğun Telegram bildirişləri baş verə bilər.
 
-## 9. GitHub Pages
+## 10. GitHub Pages
 
 Repository **Settings → Pages** bölməsində Pages-in GitHub Actions ilə deploy edildiyini yoxlayın. Mövcud workflow `docs/` qovluğunu yayımlayır; giriş faylı `docs/index.html`-dir.
 
@@ -110,7 +142,7 @@ Dashboard-a Auth hesabı ilə daxil olun. GitHub Pages deploy-u tamamlandıqdan 
 5. Hədəf qiymət daxil edib məhsulu yadda saxlayın.
 6. Məhsulun `tracked_products` cədvəlinə, ilkin qiymət müşahidəsinin `price_history` cədvəlinə yazıldığını yoxlayın.
 
-## 10. Təhlükəsizlik və əməliyyat yoxlamaları
+## 11. Təhlükəsizlik və əməliyyat yoxlamaları
 
 - Çıxış edilmiş (signed-out) istifadəçi məhsul və tarixçə məlumatı görməməlidir.
 - Daxil olmuş istifadəçi yalnız öz `user_id` dəyərinə aid məhsulları görməlidir.
@@ -127,7 +159,7 @@ Dashboard-a Auth hesabı ilə daxil olun. GitHub Pages deploy-u tamamlandıqdan 
 - Məhsulun silinməsi migration-larda qurulan `ON DELETE CASCADE` foreign key vasitəsilə əlaqəli qiymət tarixçəsini də silir. Tarixçəni saxlamaq lazımdırsa, silmə əməliyyatından əvvəl ayrıca arxiv siyasəti qurun.
 - GitHub Actions CI testləri sintaksis, Python testləri və TypeScript yoxlamalarını təsdiqləyir; bu yoxlamalar real Trendyol sorğusunu, deploy edilmiş Edge Function-u və Telegram çatdırılmasını avtomatik sübut etmir.
 
-## 11. Şifrə bərpası (Supabase Auth ayarları)
+## 12. Şifrə bərpası (Supabase Auth ayarları)
 
 Dashboard-dakı "Şifrəni unutdum?" axını kodda düzəldilib, lakin bərpa e-poçtunun gəlməsi Supabase layihəsinin ayarlarından asılıdır. Aşağıdakıları Supabase paneldə yoxlayın:
 

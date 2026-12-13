@@ -17,6 +17,7 @@ Bu repozitoriyada iki əlaqəli hissə var:
 - Autentifikasiyalı dashboard: məhsul əlavə etmək, hədəf qiyməti dəyişmək və məhsulu silmək.
 - GitHub Actions vasitəsilə hər 3 saatdan bir qiymət yoxlaması.
 - Qiymət dəyişməsi və hədəf qiymət bildirişləri Telegram-a göndərilir.
+- Hər hesab öz Telegram şəxsi çatını birdəfəlik təsdiq linki ilə bağlaya bilər; məhsul xəbərdarlıqları sahibinin çatına yönləndirilir.
 
 ## Arxitektura
 
@@ -50,25 +51,44 @@ python -m pip install -r requirements.txt
 python run.py
 ```
 
-API standart olaraq `http://localhost:8000` ünvanında işləyir. Sınaq sorğusu:
+Docker ilə işə salmaq üçün image-ə API açarını runtime-da ötürün və portu yalnız lokal interfeysə publish edin:
 
 ```bash
-curl "http://localhost:8000/products/details?product=905790695"
+docker build -t trendyol-scraper .
+docker run --rm -p 127.0.0.1:8000:8000 \
+  -e API_KEY='uzun-təsadüfi-və-məxfi-açar' trendyol-scraper
 ```
 
-Sağlamlıq yoxlaması:
+API standart olaraq `http://localhost:8000` ünvanında işləyir. Loopback ünvanında (`127.0.0.1`, `::1`, `localhost`) API key olmadan lokal inkişaf mümkündür. API hər IP üçün standart olaraq 60 saniyə ərzində 60 sorğuya icazə verir.
+
+### Public və ya şəbəkəyə açıq deployment
+
+Qeyri-loopback interfeysə bind etmək üçün `API_KEY` məcburidir. Açar konfiqurasiya edildikdə bütün scraper endpoint-ləri (health endpoint-i istisna olmaqla) `Authorization: Bearer <API_KEY>` başlığı tələb edir. Müqayisə constant-time qaydada aparılır.
+
+```bash
+export HOST=0.0.0.0
+export API_KEY='uzun-təsadüfi-və-məxfi-açar'
+export RATE_LIMIT_REQUESTS=60
+export RATE_LIMIT_WINDOW_SECONDS=60
+python run.py
+```
+
+`API_KEY` dəyərini source control-a, README-yə, HTML/JavaScript-ə və ya client-side tətbiqə yerləşdirməyin. Onu yalnız server mühit dəyişəni və ya secret manager vasitəsilə ötürün. Rate limiter prosesdaxilidir və bir server instansiyası üçün nəzərdə tutulub; çoxinstansiyalı deployment-da reverse proxy/API gateway səviyyəsində paylaşılan rate limiting də qurulmalıdır. Proxy arxasında real client IP-ni düzgün ötürən etibarlı proxy konfiqurasiyası tələb olunur.
+
+Sağlamlıq yoxlaması autentifikasiyasızdır:
 
 ```bash
 curl "http://localhost:8000/health"
 ```
 
-Portu dəyişmək üçün:
+Qorunan endpoint nümunəsi:
 
 ```bash
-PORT=9000 python run.py
+curl -H "Authorization: Bearer $API_KEY" \
+  "http://localhost:8000/products/details?product=905790695"
 ```
 
-Proxy yalnız ehtiyac olduqda `TRENDYOL_PROXY` mühit dəyişəni ilə verilə bilər.
+Portu dəyişmək üçün `PORT=9000 python run.py` istifadə edin. Proxy yalnız ehtiyac olduqda `TRENDYOL_PROXY` mühit dəyişəni ilə verilə bilər.
 
 ### API endpoint-ləri
 
@@ -114,6 +134,7 @@ https://revan44555.github.io/trendyol-scraper/
 - `SUPABASE_URL`
 - `SUPABASE_SERVICE_ROLE_KEY`
 - `SCHEDULER_SECRET`
+- `SUPABASE_ACCESS_TOKEN` — Edge Function deploy workflow-u üçün Supabase account access token; `master`-ə push zamanı hər iki function-u deploy edir.
 
 Telegram və Supabase server açarları yalnız uyğun server/CI secret-lərində saxlanmalıdır. Onları README-yə, HTML/JavaScript-ə, commit-ə və ya GitHub Pages-ə yerləşdirməyin.
 
@@ -122,8 +143,12 @@ Supabase Edge Function `check-price` üçün aşağıdakı server secrets də ko
 - `SUPABASE_URL`
 - `SUPABASE_SERVICE_ROLE_KEY`
 - `TELEGRAM_BOT_TOKEN`
-- `TELEGRAM_CHAT_ID`
+- `TELEGRAM_CHAT_ID` — yalnız köhnə, istifadəçiyə bağlanmamış məhsullar üçün legacy fallback.
+- `TELEGRAM_BOT_USERNAME` — bot username-i, `@` olmadan.
+- `TELEGRAM_WEBHOOK_SECRET` — Telegram webhook-un secret header-ı.
 - `SCHEDULER_SECRET` — GitHub Actions bridge ilə eyni dəyər; `check-price` bu başlıqsız çağırışları rədd edir.
+
+Fərdi Telegram linkləmə üçün `supabase/migrations/202612130004_telegram_user_links.sql` migration-ını tətbiq edin, `telegram-link` Edge Function-u deploy edin və Bot API `setWebhook` metodunu `docs/DASHBOARD_SETUP.md` təlimatına uyğun konfiqurasiya edin.
 
 ## Testlər
 

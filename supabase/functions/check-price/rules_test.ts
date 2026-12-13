@@ -20,6 +20,14 @@ Deno.test("target already notified does not alert again", () => {
   assertEquals(d.nextLastNotifiedPrice, undefined);
 });
 
+
+Deno.test("a newly changed target can notify again after its marker is reset", () => {
+  const d = decideAlert({ oldPrice: 550, newPrice: 550, targetPrice: 600, lastNotifiedPrice: null });
+  assertEquals(d.targetMet, true);
+  assertEquals(d.notificationType, "target");
+  assertEquals(d.nextLastNotifiedPrice, 550);
+});
+
 Deno.test("price rising back above target clears the notified marker", () => {
   const d = decideAlert({ oldPrice: 450, newPrice: 600, targetPrice: 500, lastNotifiedPrice: 450 });
   assertEquals(d.targetMet, false);
