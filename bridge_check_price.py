@@ -259,6 +259,9 @@ def resolve_product_id(url: str) -> str:
         host = (parsed.hostname or "").lower()
         if parsed.scheme not in ("http", "https") or not host:
             raise RuntimeError("Product URL must be a valid HTTP(S) URL.")
+        allowed_ports = {"http": {None, 80}, "https": {None, 443}}
+        if parsed.port not in allowed_ports[parsed.scheme] or parsed.username or parsed.password:
+            raise RuntimeError("Product URL must not contain credentials or use an unusual port.")
         if not _is_short_link_host(host):
             # Trendyol (or anything else): extract_product_id validates the host and
             # never fetches anything, so a non-Trendyol URL cannot be requested here.
