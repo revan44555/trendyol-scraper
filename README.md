@@ -16,7 +16,7 @@ Bu repozitoriyada iki əlaqəli hissə var:
 - Supabase-də məhsul siyahısı və qiymət tarixçəsi.
 - Autentifikasiyalı dashboard: məhsul əlavə etmək, hədəf qiyməti dəyişmək və məhsulu silmək.
 - Dashboard-da AZN qarşılığı üçün ExchangeRate-API-dən gündəlik TRY→AZN istinad məzənnəsi alınır, brauzerdə yenilənmə vaxtına qədər keşlənir və şəbəkə xətasında maksimum 72 saatlıq keş istifadə olunur.
-- Məhsul əlavə etmə pəncərəsi Trendyol-un rəng/ölçü variantlarını göstərə bilər; seçilən variantın ayrıca məhsul ID-si və qiyməti izlənir.
+- Məhsul əlavə etmə pəncərəsi Trendyol-un rəng/ölçü variantlarını və alternativ satıcı təkliflərini göstərə bilər; seçilən variant və satıcı ayrıca qiymət izləmə sətri kimi saxlanılır. Scheduler yalnız həmin satıcının qiymətini izləyir və satıcı təklifi itərsə başqa satıcının qiymətinə keçmir.
 - GitHub Actions vasitəsilə hər 3 saatdan bir qiymət yoxlaması.
 - Qiymət dəyişməsi və hədəf qiymət bildirişləri Telegram-a göndərilir.
 - Hər hesab öz Telegram şəxsi çatını birdəfəlik təsdiq linki ilə bağlaya bilər; məhsul xəbərdarlıqları sahibinin çatına yönləndirilir.
@@ -153,7 +153,7 @@ Supabase Edge Function `check-price` üçün aşağıdakı server secrets də ko
 - `TELEGRAM_WEBHOOK_SECRET` — Telegram webhook-un secret header-ı.
 - `SCHEDULER_SECRET` — GitHub Actions bridge ilə eyni dəyər; `check-price` bu başlıqsız çağırışları rədd edir.
 
-Fərdi Telegram linkləmə üçün `supabase/migrations/202612130004_telegram_user_links.sql` migration-ını tətbiq edin, `telegram-link` Edge Function-u deploy edin və Bot API `setWebhook` metodunu `docs/DASHBOARD_SETUP.md` təlimatına uyğun konfiqurasiya edin.
+Fərdi Telegram linkləmə üçün `supabase/migrations/202612130004_telegram_user_links.sql` migration-ını tətbiq edin, `telegram-link` Edge Function-u deploy edin və Bot API `setWebhook` metodunu `docs/DASHBOARD_SETUP.md` təlimatına uyğun konfiqurasiya edin. Alternativ satıcı izləməsi üçün `supabase/migrations/202612130006_alternate_seller_tracking.sql` migration-ını da tətbiq edin.
 
 ## Testlər
 
