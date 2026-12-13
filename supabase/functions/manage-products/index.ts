@@ -2,6 +2,7 @@ import { createClient } from "https://esm.sh/@supabase/supabase-js@2";
 import { AppError } from "./errors.ts";
 import { isShortLinkHost, isTrendyolHost, validateProductUrl } from "./product_url.ts";
 import { parseVariantOptions } from "./product_variants.ts";
+import { parseSellerOffers } from "./product_sellers.ts";
 
 const ALLOWED_ORIGIN = "https://revan44555.github.io";
 const MAX_TARGET_PRICE_TL = 10_000_000;
@@ -161,15 +162,19 @@ async function fetchProduct(rawUrl: string) {
     ? product.merchantListing : {};
   const winner = listing.winnerVariant && typeof listing.winnerVariant === "object"
     ? listing.winnerVariant : {};
-  const price = winner.price && typeof winner.price === "object" ? winner.price : {};
-  const currentPrice = moneyValue(price.discountedPrice) ?? moneyValue(price.sellingPrice);
-  const currency = String(price.currency || "TRY").toUpperCase();
-  if (currency !== "TRY" && currency !== "TL") {
-    throw new AppError(`Bu məhsulun valyutası ${currency}-dir. Hazırda yalnız Türkiyə mağazasının TRY qiymətləri izlənir.`);
+  const sellerOffers = parseSellerOffers(listing, Boolean(product.inStock));
+  const mainMerchant = listing.merchant && typeof listing.merchant === "object"
+    ? listing.merchant : {};
+  const mainMerchantId = String(mainMerchant.id ?? "").trim();
+  const requestedMerchantId = new URL(initial.url).searchParams.get("merchantId")?.trim() || mainMerchantId;
+  const selectedOffer = sellerOffers.find((offer) => offer.merchant_id === requestedMerchantId);
+  if (!selectedOffer) {
+    throw new AppError("Seçilmiş satıcı bu məhsul üçün artıq mövcud deyil.", 404);
   }
-  if (currentPrice === null || currentPrice <= 0) {
-    throw new AppError("Məhsulun etibarlı cari qiyməti tapılmadı.");
-  }
+  selectedOffer.selected = true;
+  const currentPrice = selectedOffer.price_tl;
+  const selectedMerchantName = selectedOffer.merchant_name;
+  const currency = "TRY";
 
   const images = Array.isArray(product.images) ? product.images : [];
   const image = images.map(imageUrl).find(Boolean) || null;
@@ -182,14 +187,25 @@ async function fetchProduct(rawUrl: string) {
     } catch { /* retain the validated final URL */ }
   }
 
+  const canonicalUrl = new URL(canonical);
+  canonicalUrl.searchParams.set("merchantId", requestedMerchantId);
+  for (const offer of sellerOffers) {
+    const offerUrl = new URL(canonical);
+    offerUrl.searchParams.set("merchantId", offer.merchant_id);
+    offer.url = offerUrl.toString();
+  }
+
   return {
     trendyol_product_id: String(product.id),
+    merchant_id: requestedMerchantId,
+    merchant_name: selectedMerchantName,
+    seller_offers: sellerOffers.slice(0, 20),
     title: String(product.name || "Trendyol məhsulu").trim().slice(0, 500),
-    url: canonical,
+    url: canonicalUrl.toString(),
     image_url: image,
     current_price_tl: currentPrice,
-    currency: "TRY",
-    in_stock: Boolean(product.inStock),
+    currency,
+    in_stock: selectedOffer.in_stock,
     product_group_id: product.productGroupId ? String(product.productGroupId) : null,
   };
 }
@@ -320,7 +336,10 @@ Deno.serve(async (req) => {
       const product = await fetchProduct(String(body.url || ""));
       const { data: duplicate, error: duplicateError } = await admin
         .from("tracked_products").select("id")
-        .eq("user_id", userId).eq("trendyol_product_id", product.trendyol_product_id).maybeSingle();
+        .eq("user_id", userId)
+        .eq("trendyol_product_id", product.trendyol_product_id)
+        .eq("merchant_id", product.merchant_id)
+        .maybeSingle();
       if (duplicateError) throw duplicateError;
       if (duplicate) return json({ ok: false, error: "Bu məhsul artıq izləmə siyahınızdadır." }, 409);
 
@@ -329,6 +348,8 @@ Deno.serve(async (req) => {
         id: productId,
         user_id: userId,
         trendyol_product_id: product.trendyol_product_id,
+        merchant_id: product.merchant_id,
+        merchant_name: product.merchant_name,
         title: product.title,
         url: product.url,
         image_url: product.image_url,

@@ -195,7 +195,7 @@ Deno.serve(async (req) => {
     });
     const { data: product, error: readError } = await supabase
       .from("tracked_products")
-      .select("id,user_id,title,url,current_price_tl,target_price_tl,tl_to_azn_rate,last_notified_price_tl,updated_at")
+      .select("id,user_id,title,url,merchant_name,current_price_tl,target_price_tl,tl_to_azn_rate,last_notified_price_tl,updated_at")
       .eq("id", productId)
       .single();
     if (readError || !product) throw new Error("Tracked product was not found.");
@@ -206,7 +206,8 @@ Deno.serve(async (req) => {
     const rateValue = Number(product.tl_to_azn_rate);
     const rate = Number.isFinite(rateValue) && rateValue > 0 ? rateValue : 0.05;
     const priceAzn = newPrice * rate;
-    const title = suppliedTitle || product.title || "Trendyol məhsulu";
+    const baseTitle = suppliedTitle || product.title || "Trendyol məhsulu";
+    const title = product.merchant_name ? `${baseTitle} · ${String(product.merchant_name).slice(0, 160)}` : baseTitle;
     const url = product.url || "https://www.trendyol.com/";
 
     const decision = decideAlert({ oldPrice, newPrice, targetPrice, lastNotifiedPrice: lastNotified });
