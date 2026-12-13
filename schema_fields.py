@@ -365,7 +365,7 @@ class UrlField(fields.Url):
 
 def normalize_site_slug(value, site_domain, marker):
     """Bare slug ('acme') or a full URL of `site_domain` on any TLD
-    ('https://uk.trustpilot.com/review/acme?x') -> 'acme' (the path segment
+    ('https://www.trendyol.com/brand/acme') -> 'acme' (the path segment
     after `marker`). Raises ValueError for another site's URL or an empty
     slug."""
     value = (value or "").strip()
@@ -388,7 +388,7 @@ def normalize_site_slug(value, site_domain, marker):
 class SiteSlugField(StrippedString):
     """Bare slug OR a full URL of one site -> the slug (or the canonical URL
     when as_url=True). site_domain = registrable name without TLD
-    ('trustpilot'); marker = the path segment before the slug ('/review/')."""
+    ('trendyol'); marker = the path segment before the slug."""
 
     def __init__(self, site_domain, marker, as_url=False, canonical_host=None, **kwargs):
         kwargs.setdefault("required", True)
