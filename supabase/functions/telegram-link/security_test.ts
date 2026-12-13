@@ -47,7 +47,7 @@ Deno.test("does not link when sender and private chat IDs differ", () => {
 Deno.test("returns an empty challenge for missing or malformed arguments", () => {
   assertEquals(parseTelegramStart(update("/start"))?.challenge, "");
   assertEquals(parseTelegramStart(update("/start not-a-token"))?.challenge, "");
-  assertEquals(parseTelegramStart(update("/start " + challenge + " extra"))?.challenge, "");
+  assertEquals(parseTelegramStart(update("/start " + challenge + " extra")), null);
 });
 
 Deno.test("rejects malformed private chat IDs", () => {
