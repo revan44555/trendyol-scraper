@@ -32,6 +32,7 @@ Deno.test("rejects lookalike and foreign hosts", () => {
 Deno.test("rejects http, unusual ports and links without a product id", () => {
   throws(() => validateProductUrl("http://www.trendyol.com/x-p-123456"));
   throws(() => validateProductUrl("https://www.trendyol.com:8443/x-p-123456"));
+  throws(() => validateProductUrl("https://user:pass@www.trendyol.com/x-p-123456"));
   throws(() => validateProductUrl("https://www.trendyol.com/brand/no-id"));
   throws(() => validateProductUrl("not a url"));
 });
