@@ -126,7 +126,7 @@ const SUPABASE_ANON_KEY = "sb_publishable_MgqtfOHHrt60KW7TFhKVXA_4AnZzPx_";
 const configured = SUPABASE_URL.startsWith("https://") && !SUPABASE_URL.includes("YOUR_") && !SUPABASE_ANON_KEY.includes("YOUR_");
 const authPanel=document.getElementById("auth-panel"),app=document.getElementById("app"),authMessage=document.getElementById("auth-message");
 const statusEl=document.getElementById("connection-status");
-let supabase=null,products=[],historyRows=[],chart=null,currentView="overview",lastLoginAttemptAt=0,loginInProgress=false,fxRate=null,fxLastUpdated=0,fxNextUpdate=0,fxIsStale=false;
+let supabase=null,products=[],historyRows=[],chart=null,currentView="overview",lastLoginAttemptAt=0,lastSuccessfulLoginAt=0,loginInProgress=false,activeUserId=null,fxRate=null,fxLastUpdated=0,fxNextUpdate=0,fxIsStale=false;
 const FX_CACHE_KEY="trendyol-try-azn-rate-v1",FX_MAX_AGE_MS=72*60*60*1000;
 const views={overview:["İdarə paneli","Məhsulların qiymət dinamikasına ümumi baxış."],products:["Məhsullarım","İzlədiyiniz Trendyol məhsullarını idarə edin."],history:["Qiymət tarixçəsi","Məhsul və tarix aralığı üzrə qiymət dəyişiklikləri."],analytics:["Qiymət statistikası","Minimum, maksimum və orta qiymət göstəriciləri."]};
 function notice(el,message,kind=""){el.textContent=message;el.className="notice"+(kind?" "+kind:"");el.classList.remove("hidden")}
@@ -165,7 +165,16 @@ function routeSession(session){
     notice(authMessage,"Bərpa sessiyası bitib. Şifrəni yeniləmək üçün yeni link göndərin.","error");
     return;
   }
-  if(session){showApp();setTimeout(()=>{loadData().catch(e=>{setStatus("Sorğu xətası","bad");console.error(e)});refreshTelegramLinkStatus()},0);return}
+  if(session){
+    const userId=session.user?.id||null;
+    showApp();
+    if(activeUserId!==userId){
+      activeUserId=userId;
+      setTimeout(()=>{loadData().catch(e=>{setStatus("Sorğu xətası","bad");console.error(e)});refreshTelegramLinkStatus()},0);
+    }
+    return;
+  }
+  activeUserId=null;
   showAuthDefault();
 }
 async function init(){
@@ -180,9 +189,24 @@ async function init(){
     if(event==="SIGNED_IN"&&recoveryPending())return;
     if(event==="SIGNED_OUT"){
       if(loginInProgress){console.warn("Ignoring SIGNED_OUT while password login is being verified");return;}
-      const recentLogin=lastLoginAttemptAt&&Date.now()-lastLoginAttemptAt<60000;
-      routeSession(null);
-      if(recentLogin)notice(authMessage,"Supabase girişdən dərhal sonra sessiyanı bağladı. Səhifəni yeniləyib yenidən yoxlayın; problem qalarsa Supabase Authentication → Logs bölməsində həmin cəhdin səbəbini yoxlamaq lazımdır.","error");
+      /* A stale SIGNED_OUT event can race with a fresh sign-in. Verify storage
+         after the auth callback has returned before hiding the dashboard. */
+      const recentLogin=lastSuccessfulLoginAt&&Date.now()-lastSuccessfulLoginAt<30000;
+      setTimeout(async()=>{
+        try{
+          const {data,error}=await supabase.auth.getSession();
+          if(error)throw error;
+          if(data.session){routeSession(data.session);return}
+          activeUserId=null;
+          routeSession(null);
+          if(recentLogin)notice(authMessage,"Giriş sessiyası saxlanmadı və ya dərhal etibarsız oldu. Yenidən daxil olun. Problem təkrarlanarsa, giriş cəhdinin vaxtını bildirin.","error");
+        }catch(error){
+          console.error("Could not verify session after SIGNED_OUT:",error);
+          activeUserId=null;
+          routeSession(null);
+          if(recentLogin)notice(authMessage,"Giriş sessiyasını təsdiqləmək mümkün olmadı. İnternet bağlantısını yoxlayıb yenidən daxil olun.","error");
+        }
+      },0);
       return;
     }
     if(event==="SIGNED_IN")routeSession(session);
@@ -199,7 +223,69 @@ async function init(){
 }
 
 /* Register authentication form handlers before dashboard/product UI setup. */
-document.getElementById("login-form").addEventListener("submit",async e=>{e.preventDefault();lastLoginAttemptAt=Date.now();loginInProgress=true;if(!supabase){notice(authMessage,"Supabase bağlantısı hazır deyil. Səhifəni yeniləyin; problem qalarsa bağlantı xətasını yoxlayın.","error");return;}const button=document.getElementById("login-button");button.disabled=true;button.textContent="Yoxlanılır...";try{const {data,error}=await supabase.auth.signInWithPassword({email:document.getElementById("email").value.trim(),password:document.getElementById("password").value});if(error)throw error;const {data:sessionData,error:sessionError}=await supabase.auth.getSession();if(sessionError)throw sessionError;if(!sessionData.session){throw new Error("Giriş cavabı alındı, amma sessiya brauzerdə saxlanmadı. Brauzerin sayt məlumatlarını/kukilərini bloklamadığını yoxlayın və yenidən cəhd edin.")}const {data:userData,error:userError}=await supabase.auth.getUser();if(userError)throw userError;if(!userData.user)throw new Error("Sessiya alındı, lakin Supabase istifadəçini təsdiqləmədi. Yenidən daxil olun.");routeSession(sessionData.session);authMessage.classList.add("hidden")}catch(err){notice(authMessage,err.message||"Giriş uğursuz oldu.","error")}finally{loginInProgress=false;button.disabled=false;button.textContent="Daxil ol"}});
+document.getElementById("login-form").addEventListener("submit",async e=>{
+  e.preventDefault();
+  lastLoginAttemptAt=Date.now();
+  loginInProgress=true;
+  const button=document.getElementById("login-button");
+  if(!supabase){
+    loginInProgress=false;
+    notice(authMessage,"Supabase bağlantısı hazır deyil. Səhifəni yeniləyin; problem qalarsa bağlantı xətasını yoxlayın.","error");
+    return;
+  }
+  button.disabled=true;
+  button.textContent="Yoxlanılır...";
+  authMessage.classList.add("hidden");
+  try{
+    const {data,error}=await supabase.auth.signInWithPassword({
+      email:document.getElementById("email").value.trim(),
+      password:document.getElementById("password").value
+    });
+    if(error)throw error;
+    if(!data?.session?.access_token||!data?.session?.refresh_token){
+      throw new Error("Supabase giriş cavabında sessiya qaytarmadı. Hesabın e-poçt təsdiqini və Auth giriş parametrlərini yoxlamaq lazımdır.");
+    }
+
+    /* Verify the exact session returned by signInWithPassword instead of
+       depending on a second storage read to identify the authenticated user. */
+    const {data:userData,error:userError}=await supabase.auth.getUser(data.session.access_token);
+    if(userError)throw userError;
+    if(!userData.user||userData.user.id!==data.session.user.id){
+      throw new Error("Giriş sessiyasının istifadəçi təsdiqi uyğun gəlmədi. Yenidən daxil olun.");
+    }
+
+    let session=data.session;
+    const {data:storedData,error:storedError}=await supabase.auth.getSession();
+    if(storedError)throw storedError;
+    if(storedData.session?.user?.id===userData.user.id){
+      session=storedData.session;
+    }else{
+      /* Restore the verified tokens if the browser storage read raced with
+         the sign-in event. setSession persists them for subsequent API calls. */
+      const {data:restoredData,error:restoreError}=await supabase.auth.setSession({
+        access_token:data.session.access_token,
+        refresh_token:data.session.refresh_token
+      });
+      if(restoreError)throw new Error("Giriş uğurlu oldu, amma sessiyanı brauzerdə saxlamaq mümkün olmadı: "+restoreError.message);
+      if(!restoredData.session||restoredData.session.user.id!==userData.user.id){
+        throw new Error("Girişdən sonra sessiya bərpa olunmadı. Brauzerin sayt məlumatlarını bloklamadığını yoxlayın.");
+      }
+      session=restoredData.session;
+    }
+
+    lastSuccessfulLoginAt=Date.now();
+    routeSession(session);
+    authMessage.classList.add("hidden");
+    document.getElementById("password").value="";
+  }catch(err){
+    console.warn("Supabase password sign-in failed:",{name:err?.name,status:err?.status,code:err?.code,message:err?.message});
+    notice(authMessage,err.message||"Giriş uğursuz oldu.","error");
+  }finally{
+    loginInProgress=false;
+    button.disabled=false;
+    button.textContent="Daxil ol";
+  }
+});
 document.getElementById("recovery-request-form").addEventListener("submit",async e=>{e.preventDefault();if(!supabase){notice(authMessage,"Supabase bağlantısı qurulmayıb. Bərpa sorğusu göndərilə bilmədi.","error");return;}const button=document.getElementById("recovery-send-button");button.disabled=true;button.textContent="Göndərilir...";try{const email=document.getElementById("recovery-email").value.trim();const redirectTo=window.location.origin+window.location.pathname;const {error}=await supabase.auth.resetPasswordForEmail(email,{redirectTo});if(error)throw error;notice(authMessage,"Əgər bu e-poçt ünvanı qeydiyyatdan keçibsə, şifrə yeniləmə linki göndərildi. Gələnlər və spam qovluğunu yoxla. 5 dəqiqə ərzində gəlmirsə, e-poçt ünvanını yoxlayıb yenidən cəhd et.","success")}catch(err){notice(authMessage,err.message||"Bərpa məktubu göndərilmədi.","error")}finally{button.disabled=false;button.textContent="Bərpa linki göndər"}});
 document.getElementById("recovery-update-form").addEventListener("submit",async e=>{e.preventDefault();if(!supabase){notice(authMessage,"Supabase bağlantısı qurulmayıb. Şifrə yenilənə bilmədi.","error");return;}const password=document.getElementById("new-password").value,confirmation=document.getElementById("confirm-password").value;if(password.length<8){notice(authMessage,"Şifrə ən azı 8 simvol olmalıdır.","error");return}if(password!==confirmation){notice(authMessage,"Şifrələr uyğun gəlmir.","error");return}const button=document.getElementById("recovery-update-button");button.disabled=true;button.textContent="Yenilənir...";try{const {error}=await supabase.auth.updateUser({password});if(error)throw error;setRecoveryPending(false);await supabase.auth.signOut();history.replaceState(null,"",window.location.pathname);showLoginForm();notice(authMessage,"Şifrə uğurla yeniləndi. İndi yeni şifrə ilə daxil ola bilərsən.","success");document.getElementById("new-password").value="";document.getElementById("confirm-password").value=""}catch(err){notice(authMessage,err.message||"Şifrə yenilənmədi. Bərpa linkinin müddəti bitmiş ola bilər.","error")}finally{button.disabled=false;button.textContent="Şifrəni yenilə"}});
 document.getElementById("recovery-cancel-button").addEventListener("click",async()=>{setRecoveryPending(false);if(supabase)await supabase.auth.signOut();history.replaceState(null,"",window.location.pathname);document.getElementById("new-password").value="";document.getElementById("confirm-password").value="";showLoginForm();authMessage.classList.add("hidden")});
