@@ -148,7 +148,34 @@ Deno.serve(async (req) => {
       product_id: productId,
       price_tl: newPrice,
     });
-    if (historyError) throw new Error("Price history could not be saved.");
+    if (historyError) {
+      // Keep the full Postgres error in protected Edge Function logs. The response
+      // includes a redacted diagnostic so the scheduler's CI log identifies the
+      // failing constraint/column without exposing product UUIDs or row values.
+      const redactDiagnostic = (value: string | null | undefined) => value
+        ? value
+          .replace(/[0-9a-f]{8}-[0-9a-f]{4}-[1-8][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}/gi, "[redacted-uuid]")
+          .replace(/(Key \\([^)]*\\)=\\()[^)]*(\\))/gi, "$1[redacted]$2")
+        : null;
+      const diagnostic = {
+        stage: "price_history.insert",
+        code: historyError.code || null,
+        message: redactDiagnostic(historyError.message),
+        details: redactDiagnostic(historyError.details),
+        hint: redactDiagnostic(historyError.hint),
+      };
+      console.error("check-price database write failed:", diagnostic, {
+        // Full server-side error is retained for investigation in Supabase logs.
+        message: historyError.message,
+        details: historyError.details,
+        hint: historyError.hint,
+      });
+      return json({
+        ok: false,
+        error: "Price history could not be saved.",
+        diagnostic,
+      }, 500);
+    }
 
     return json({
       ok: true,
