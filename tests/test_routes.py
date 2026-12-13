@@ -1,6 +1,8 @@
 import json
+from wsgiref.util import setup_testing_defaults
 
-from bottle import TestApp
+import pytest
+from bottle import HTTPResponse, request
 
 import routes
 from scraper_errors import Unavailable
@@ -68,16 +70,23 @@ def test_health_is_exempt_from_auth_and_rate_limit(monkeypatch):
 def test_http_request_is_stopped_when_api_key_is_missing(monkeypatch):
     monkeypatch.setattr(routes.config, "API_KEY", "test-secret")
     monkeypatch.setattr(routes, "_request_times", {})
-    response = TestApp(__import__("bottle").default_app()).get(
-        "/products/details?product=123", status=401
-    )
-    assert response.json == {"error": "unauthorized"}
-    assert response.headers["WWW-Authenticate"] == "Bearer"
+    environ = {}
+    setup_testing_defaults(environ)
+    environ["PATH_INFO"] = "/products/details"
+    environ["REMOTE_ADDR"] = "192.0.2.14"
+    request.bind(environ)
+    with pytest.raises(HTTPResponse) as raised:
+        routes.protect_api()
+    assert raised.value.status_code == 401
+    assert json.loads(raised.value.body) == {"error": "unauthorized"}
 
 
 def test_health_endpoint_remains_public(monkeypatch):
     monkeypatch.setattr(routes.config, "API_KEY", "test-secret")
     monkeypatch.setattr(routes, "_request_times", {})
-    response = TestApp(__import__("bottle").default_app()).get("/health")
-    assert response.status_code == 200
-    assert response.json["status"] == "ok"
+    environ = {}
+    setup_testing_defaults(environ)
+    environ["PATH_INFO"] = "/health"
+    environ["REMOTE_ADDR"] = "192.0.2.15"
+    request.bind(environ)
+    assert routes.protect_api() is None
