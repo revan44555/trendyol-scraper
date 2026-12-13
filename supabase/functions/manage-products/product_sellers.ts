@@ -17,7 +17,7 @@ function priceValue(value: unknown): number | null {
   const price = asRecord(value);
   const discounted = asRecord(price.discountedPrice).value;
   const selling = asRecord(price.sellingPrice).value;
-  const result = typeof discounted === "number" ? discounted : selling;
+  const result = typeof discounted === "number" && discounted > 0 ? discounted : selling;
   return typeof result === "number" && Number.isFinite(result) && result > 0
     ? result
     : null;
