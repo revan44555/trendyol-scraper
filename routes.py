@@ -136,7 +136,9 @@ def _request_guard(path, remote_addr, authorization, now=None):
         supplied = ""
         if isinstance(authorization, str) and authorization.startswith("Bearer "):
             supplied = authorization[7:]
-        if not supplied or not hmac.compare_digest(supplied, expected):
+        if not supplied or not hmac.compare_digest(
+            supplied.encode("utf-8"), expected.encode("utf-8")
+        ):
             return 401, {"WWW-Authenticate": "Bearer"}, {"error": "unauthorized"}
     return None
 

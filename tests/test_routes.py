@@ -44,6 +44,17 @@ def test_bad_api_key_is_rejected(monkeypatch):
     assert payload == {"error": "unauthorized"}
 
 
+def test_non_ascii_bearer_is_rejected_not_crashing(monkeypatch):
+    monkeypatch.setattr(routes.config, "API_KEY", "test-secret")
+    monkeypatch.setattr(routes.config, "RATE_LIMIT_REQUESTS", 10)
+    monkeypatch.setattr(routes, "_request_times", {})
+    status, headers, payload = routes._request_guard(
+        "/products/details", "192.0.2.12", "Bearer sırrı-ğüş"
+    )
+    assert status == 401
+    assert payload == {"error": "unauthorized"}
+
+
 def test_rate_limit_returns_retry_after(monkeypatch):
     monkeypatch.setattr(routes.config, "API_KEY", "")
     monkeypatch.setattr(routes.config, "RATE_LIMIT_REQUESTS", 2)
