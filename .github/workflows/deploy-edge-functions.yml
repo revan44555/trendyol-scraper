@@ -19,7 +19,7 @@ concurrency:
 
 jobs:
   deploy:
-    name: Deploy check-price and manage-products
+    name: Deploy check-price, manage-products and telegram-link
     runs-on: ubuntu-latest
     timeout-minutes: 10
     env:
@@ -44,3 +44,6 @@ jobs:
 
       - name: Deploy manage-products
         run: supabase functions deploy manage-products --project-ref "$SUPABASE_PROJECT_REF"
+      
+      - name: Deploy telegram-link
+        run: supabase functions deploy telegram-link --project-ref "$SUPABASE_PROJECT_REF"
