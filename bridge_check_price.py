@@ -101,7 +101,7 @@ def fetch_tracked_products(supabase_url: str, headers: dict, page_size: int = 50
         raise ValueError("page_size must be an integer between 1 and 1000")
 
     base_query = {
-        "select": "id,title,url",
+        "select": "id,title,url,merchant_id,merchant_name",
         "url": "not.is.null",
         "order": "id.asc",
     }
@@ -174,6 +174,24 @@ def fetch_tracked_products(supabase_url: str, headers: dict, page_size: int = 50
 
     return products
 
+
+def select_seller_price(details: dict, merchant_id: str | None) -> dict | None:
+    """Select the tracked seller price, failing closed if the seller disappeared."""
+    if not merchant_id:
+        return details.get("price") if isinstance(details, dict) else None
+
+    main_merchant = details.get("merchant") if isinstance(details.get("merchant"), dict) else {}
+    if str(main_merchant.get("id") or "") == str(merchant_id):
+        return details.get("price") if isinstance(details.get("price"), dict) else None
+
+    offers = details.get("other_merchants") if isinstance(details.get("other_merchants"), list) else []
+    for offer in offers:
+        if isinstance(offer, dict) and str(offer.get("id") or "") == str(merchant_id):
+            price = offer.get("price")
+            if isinstance(price, dict) and price.get("current") is not None:
+                return price
+            raise RuntimeError("Selected seller no longer has a valid price.")
+    raise RuntimeError("Selected seller is no longer listed for this product.")
 
 def log_ref(product_id: str) -> str:
     """A short, non-reversible reference for log lines. Full UUIDs must not appear in
@@ -305,9 +323,9 @@ def main() -> int:
         try:
             product_id_from_url = resolve_product_id(product_url)
             details = product_details(product=product_id_from_url, country="TR")
-            price_info = details.get("price") if isinstance(details, dict) else None
+            price_info = select_seller_price(details, product.get("merchant_id"))
             if not isinstance(price_info, dict):
-                raise RuntimeError("Scraper response has no price object.")
+                raise RuntimeError("Scraper response has no price object for the tracked seller.")
 
             currency = str(price_info.get("currency") or "").upper()
             current_price = price_info.get("current")
