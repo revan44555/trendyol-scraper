@@ -83,7 +83,7 @@ main{padding:34px clamp(18px,4vw,54px);max-width:1500px;width:100%;margin:auto}.
   <div class="side-note"><b>Təhlükəsiz bağlantı</b>Məlumatlar Supabase Auth və RLS vasitəsilə yalnız hesab sahibinə göstərilir.</div>
 </aside>
 <main>
-<header class="top"><div><div class="eyebrow">TRENDYOL PRICE INTELLIGENCE</div><h1 id="page-title">İdarə paneli</h1><p id="page-subtitle">Məhsulların qiymət dinamikasına ümumi baxış.</p></div><div class="toolbar"><span class="status" id="connection-status">● Qoşulur...</span><button class="btn btn-primary" id="add-product-button">+ Məhsul əlavə et</button><button class="btn" id="telegram-connect-button">Telegram bağla</button><button class="btn" id="refresh-button">Yenilə</button><button class="btn" id="logout-button">Çıxış</button></div></header>
+<header class="top"><div><div class="eyebrow">TRENDYOL PRICE INTELLIGENCE</div><h1 id="page-title">İdarə paneli</h1><p id="page-subtitle">Məhsulların qiymət dinamikasına ümumi baxış.</p></div><div class="toolbar"><span class="status" id="connection-status">● Qoşulur...</span><button class="btn btn-primary" id="add-product-button">+ Məhsul əlavə et</button><span id="telegram-link-status" class="status">Telegram yoxlanılır...</span><button class="btn" id="telegram-connect-button">Telegram bağla</button><button class="btn" id="refresh-button">Yenilə</button><button class="btn" id="logout-button">Çıxış</button></div></header>
 <div class="toolbar" style="justify-content:flex-end;margin:-12px 0 16px"><a id="telegram-link-anchor" class="hidden" href="#" target="_blank" rel="noopener noreferrer">Telegram botunu açıb bağlantını tamamla</a></div>
 <section class="stats" aria-label="Qiymət statistikası">
   <article class="card"><div class="stat-top"><span>İzlənən məhsullar</span><span class="stat-icon">▣</span></div><div class="stat-value" id="stat-count">—</div><div class="stat-foot">Hesabınıza bağlı məhsullar</div></article>
@@ -159,7 +159,7 @@ function routeSession(session){
     notice(authMessage,"Bərpa sessiyası bitib. Şifrəni yeniləmək üçün yeni link göndərin.","error");
     return;
   }
-  if(session){showApp();setTimeout(()=>loadData().catch(e=>{setStatus("Sorğu xətası","bad");console.error(e)}),0);return}
+  if(session){showApp();setTimeout(()=>{loadData().catch(e=>{setStatus("Sorğu xətası","bad");console.error(e)});refreshTelegramLinkStatus()},0);return}
   showAuthDefault();
 }
 async function init(){
@@ -205,6 +205,20 @@ const productUrlInput=document.getElementById("product-url");
 const productMessage=document.getElementById("product-form-message");
 function productFormNotice(message,kind=""){notice(productMessage,message,kind)}
 async function manageProduct(payload){const {data,error}=await supabase.functions.invoke("manage-products",{body:payload});if(error)throw new Error(data?.error||error.message||"Server sorğusu uğursuz oldu.");if(!data||data.ok!==true)throw new Error(data?.error||"Əməliyyat tamamlanmadı.");return data}
+async function refreshTelegramLinkStatus(){
+  const badge=document.getElementById("telegram-link-status");
+  try{
+    const result=await manageProduct({action:"telegram-link-status"});
+    if(result.linked){
+      const label=result.link?.telegram_username?"@"+result.link.telegram_username:"Telegram";
+      badge.textContent=label+" bağlıdır";badge.classList.add("ok");badge.classList.remove("bad");
+      document.getElementById("telegram-connect-button").textContent="Telegram hesabını dəyiş";
+    }else{
+      badge.textContent="Telegram bağlı deyil";badge.classList.remove("ok","bad");
+      document.getElementById("telegram-connect-button").textContent="Telegram bağla";
+    }
+  }catch(error){badge.textContent="Telegram statusu yoxlanmadı";badge.classList.add("bad");console.warn("Telegram link status unavailable:",error)}
+}
 function resetProductDialog(){editingProductId=null;previewedProduct=null;productForm.reset();productUrlInput.readOnly=false;document.getElementById("product-preview").classList.add("hidden");document.getElementById("preview-actions").classList.remove("hidden");document.getElementById("product-url-wrap").classList.remove("hidden");document.getElementById("product-dialog-title").textContent="Trendyol məhsulu əlavə et";document.getElementById("save-product-button").textContent="İzləməyə əlavə et";productMessage.classList.add("hidden")}
 function openAddProduct(){resetProductDialog();productDialog.showModal();productUrlInput.focus()}
 function openEditProduct(product){resetProductDialog();editingProductId=product.id;productUrlInput.value=product.url;productUrlInput.readOnly=true;document.getElementById("product-url-wrap").classList.add("hidden");document.getElementById("preview-actions").classList.add("hidden");document.getElementById("product-dialog-title").textContent="Hədəf qiyməti dəyiş";document.getElementById("save-product-button").textContent="Yadda saxla";document.getElementById("target-price").value=product.target_price_tl;productDialog.showModal()}
@@ -230,6 +244,7 @@ document.getElementById("telegram-connect-button").addEventListener("click",asyn
   }catch(error){alert(error.message||"Telegram bağlantısı yaradıla bilmədi.");button.textContent="Telegram bağla"}
   finally{button.disabled=false}
 });
+document.getElementById("refresh-button").addEventListener("dblclick",()=>refreshTelegramLinkStatus());
 document.getElementById("logout-button").addEventListener("click",async()=>{if(supabase)await supabase.auth.signOut()});
 document.getElementById("refresh-button").addEventListener("click",async()=>{try{await loadData()}catch(e){setStatus("Yeniləmə xətası","bad");console.error(e)}});
 document.getElementById("product-select").addEventListener("change",renderChart);document.getElementById("period-select").addEventListener("change",renderChart);
