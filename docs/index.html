@@ -83,7 +83,7 @@ main{padding:34px clamp(18px,4vw,54px);max-width:1500px;width:100%;margin:auto}.
   <div class="side-note"><b>Təhlükəsiz bağlantı</b>Məlumatlar Supabase Auth və RLS vasitəsilə yalnız hesab sahibinə göstərilir.</div>
 </aside>
 <main>
-<header class="top"><div><div class="eyebrow">TRENDYOL PRICE INTELLIGENCE</div><h1 id="page-title">İdarə paneli</h1><p id="page-subtitle">Məhsulların qiymət dinamikasına ümumi baxış.</p></div><div class="toolbar"><span class="status" id="connection-status">● Qoşulur...</span><button class="btn btn-primary" id="add-product-button">+ Məhsul əlavə et</button><span id="telegram-link-status" class="status">Telegram yoxlanılır...</span><button class="btn" id="telegram-connect-button">Telegram bağla</button><button class="btn" id="refresh-button">Yenilə</button><button class="btn" id="logout-button">Çıxış</button></div></header>
+<header class="top"><div><div class="eyebrow">TRENDYOL PRICE INTELLIGENCE</div><h1 id="page-title">İdarə paneli</h1><p id="page-subtitle">Məhsulların qiymət dinamikasına ümumi baxış.</p></div><div class="toolbar"><span class="status" id="connection-status">● Qoşulur...</span><button class="btn btn-primary" id="add-product-button">+ Məhsul əlavə et</button><span id="telegram-link-status" class="status">Telegram yoxlanılır...</span><button class="btn" id="telegram-connect-button">Telegram bağla</button><button class="btn hidden" id="telegram-disconnect-button">Telegram ayır</button><button class="btn" id="refresh-button">Yenilə</button><button class="btn" id="logout-button">Çıxış</button></div></header>
 <div class="toolbar" style="justify-content:flex-end;margin:-12px 0 16px"><a id="telegram-link-anchor" class="hidden" href="#" target="_blank" rel="noopener noreferrer">Telegram botunu açıb bağlantını tamamla</a></div>
 <section class="stats" aria-label="Qiymət statistikası">
   <article class="card"><div class="stat-top"><span>İzlənən məhsullar</span><span class="stat-icon">▣</span></div><div class="stat-value" id="stat-count">—</div><div class="stat-foot">Hesabınıza bağlı məhsullar</div></article>
@@ -213,9 +213,11 @@ async function refreshTelegramLinkStatus(){
       const label=result.link?.telegram_username?"@"+result.link.telegram_username:"Telegram";
       badge.textContent=label+" bağlıdır";badge.classList.add("ok");badge.classList.remove("bad");
       document.getElementById("telegram-connect-button").textContent="Telegram hesabını dəyiş";
+      document.getElementById("telegram-disconnect-button").classList.remove("hidden");
     }else{
       badge.textContent="Telegram bağlı deyil";badge.classList.remove("ok","bad");
       document.getElementById("telegram-connect-button").textContent="Telegram bağla";
+      document.getElementById("telegram-disconnect-button").classList.add("hidden");
     }
   }catch(error){badge.textContent="Telegram statusu yoxlanmadı";badge.classList.add("bad");console.warn("Telegram link status unavailable:",error)}
 }
@@ -245,6 +247,13 @@ document.getElementById("telegram-connect-button").addEventListener("click",asyn
   finally{button.disabled=false}
 });
 
+document.getElementById("telegram-disconnect-button").addEventListener("click",async()=>{
+  if(!confirm("Telegram hesabının bu dashboard hesabı ilə əlaqəsi ayrılsın?"))return;
+  const button=document.getElementById("telegram-disconnect-button");button.disabled=true;
+  try{await manageProduct({action:"telegram-link-unlink"});await refreshTelegramLinkStatus();alert("Telegram bağlantısı ayrıldı.")}
+  catch(error){alert(error.message||"Telegram bağlantısı ayrıla bilmədi.")}
+  finally{button.disabled=false}
+});
 document.getElementById("logout-button").addEventListener("click",async()=>{if(supabase)await supabase.auth.signOut()});
 document.getElementById("refresh-button").addEventListener("click",async()=>{try{await loadData();await refreshTelegramLinkStatus()}catch(e){setStatus("Yeniləmə xətası","bad");console.error(e)}});
 document.getElementById("product-select").addEventListener("change",renderChart);document.getElementById("period-select").addEventListener("change",renderChart);
