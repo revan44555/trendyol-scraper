@@ -39,6 +39,41 @@ def request_json(url: str, *, method: str = "GET", headers=None, body=None):
         raise RuntimeError(f"Network error: {exc.reason}") from None
 
 
+def resolve_product_url(url: str) -> str:
+    """Follow HTTP redirects from ty.gl short links to the real Trendyol product URL."""
+    parsed = urllib.parse.urlparse(url)
+    host = (parsed.hostname or "").lower()
+    if parsed.scheme not in ("http", "https") or not host:
+        raise RuntimeError("Product URL must be a valid HTTP(S) URL.")
+
+    if host == "ty.gl" or host.endswith(".ty.gl"):
+        req = urllib.request.Request(
+            url,
+            headers={"User-Agent": "Mozilla/5.0 (compatible; TrendyolPriceTracker/1.0)"},
+            method="GET",
+        )
+        try:
+            with urllib.request.urlopen(req, timeout=30) as response:
+                final_url = response.geturl()
+        except urllib.error.HTTPError as exc:
+            raise RuntimeError(f"Could not expand Trendyol short link (HTTP {exc.code}).") from None
+        except urllib.error.URLError as exc:
+            raise RuntimeError(f"Could not expand Trendyol short link: {exc.reason}") from None
+
+        final = urllib.parse.urlparse(final_url)
+        final_host = (final.hostname or "").lower()
+        if final.scheme not in ("http", "https") or not (
+            final_host == "trendyol.com" or final_host.endswith(".trendyol.com")
+        ):
+            raise RuntimeError(
+                f"Short link did not redirect to a Trendyol product page (final host: {final_host or 'unknown'})."
+            )
+        print(f"Resolved short link to Trendyol host: {final_host}")
+        return final_url
+
+    return url
+
+
 def main() -> int:
     supabase_url = required_env("SUPABASE_URL")
     service_key = required_env("SUPABASE_SERVICE_ROLE_KEY")
@@ -83,9 +118,8 @@ def main() -> int:
             continue
 
         try:
-            # The scraper accepts a Trendyol product URL directly; country TR
-            # ensures the returned price is in the Turkish storefront currency.
-            details = product_details(product=product_url, country="TR")
+            resolved_url = resolve_product_url(product_url)
+            details = product_details(product=resolved_url, country="TR")
             price_info = details.get("price") if isinstance(details, dict) else None
             if not isinstance(price_info, dict):
                 raise RuntimeError("Scraper response has no price object.")
@@ -120,7 +154,6 @@ def main() -> int:
             failures += 1
             print(f"ERROR for product UUID {product_id}: {exc}", file=sys.stderr)
 
-        # Avoid sending a burst of requests to Trendyol when several products are tracked.
         time.sleep(2)
 
     print(f"Finished: {processed} product(s) checked; {failures} failure(s).")
