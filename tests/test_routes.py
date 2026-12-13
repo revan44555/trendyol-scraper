@@ -1,5 +1,7 @@
 import json
 
+from bottle import TestApp
+
 import routes
 from scraper_errors import Unavailable
 
@@ -61,3 +63,21 @@ def test_health_is_exempt_from_auth_and_rate_limit(monkeypatch):
     monkeypatch.setattr(routes, "_request_times", {})
     assert routes._request_guard("/health", "192.0.2.13", "") is None
     assert routes._request_guard("/", "192.0.2.13", "") is None
+
+
+def test_http_request_is_stopped_when_api_key_is_missing(monkeypatch):
+    monkeypatch.setattr(routes.config, "API_KEY", "test-secret")
+    monkeypatch.setattr(routes, "_request_times", {})
+    response = TestApp(__import__("bottle").default_app()).get(
+        "/products/details?product=123", status=401
+    )
+    assert response.json == {"error": "unauthorized"}
+    assert response.headers["WWW-Authenticate"] == "Bearer"
+
+
+def test_health_endpoint_remains_public(monkeypatch):
+    monkeypatch.setattr(routes.config, "API_KEY", "test-secret")
+    monkeypatch.setattr(routes, "_request_times", {})
+    response = TestApp(__import__("bottle").default_app()).get("/health")
+    assert response.status_code == 200
+    assert response.json["status"] == "ok"
