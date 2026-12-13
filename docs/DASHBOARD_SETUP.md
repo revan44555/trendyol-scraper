@@ -20,6 +20,7 @@ SQL Editor-də migration fayllarını aşağıdakı ardıcıllıqla tətbiq edin
 - `202612130004_telegram_user_links.sql` — təsdiqlənmiş Telegram chat əlaqələri və 10 dəqiqəlik birdəfəlik link tokenləri üçün cədvəlləri yaradır. Brauzer rollarına bu cədvəllərə birbaşa giriş verilmir.
 - `202612130005_notification_outbox.sql` — Telegram bildirişləri üçün server-only outbox cədvəlini və müşahidə/outbox yazılarını atomik edən, bildiriş göndərilməsini lease ilə idarə edən RPC funksiyalarını yaradır.
 - `202612130006_alternate_seller_tracking.sql` — eyni Trendyol məhsulunun müxtəlif satıcı təkliflərini eyni istifadəçi üçün ayrıca izləməyə imkan verən `merchant_id`/`merchant_name` sütunlarını və uyğun unique indeksləri yaradır.
+- `202612130007_cleanup_supabase_index_advisories.sql` — qiymət tarixçəsindəki eyni indeksin təkrarını silir və bildiriş outbox-ının `user_id` foreign key-i üçün indeks yaradır.
 
 Hər faylın tam məzmununu SQL Editor-ə ayrıca köçürüb icra edin və nəticənin uğurlu olduğunu yoxlayın. Bu migration-lar mövcud məhsul və qiymət tarixçəsi sətirlərini silmək üçün nəzərdə tutulmayıb.
 
@@ -121,9 +122,9 @@ Telegram hesabını başqa dashboard istifadəçisinə bağlamaq olmaz: chat ID 
 
 ## 8. Legacy Telegram konfiqurasiyası
 
-Köhnə, istifadəçi sahibinə bağlanmamış (`user_id IS NULL`) məhsullar üçün `TELEGRAM_CHAT_ID` hələlik geriyə uyğunluq məqsədilə saxlanıla bilər. İstifadəçi hesabına bağlı məhsullarda bildiriş yalnız həmin istifadəçinin təsdiqlənmiş Telegram chat-ına göndərilir.
+`TELEGRAM_CHAT_ID` yalnız `tracked_products.user_id IS NULL` olan köhnə, hesaba bağlanmamış məhsullar üçün geriyə uyğunluq fallback-ıdır. `user_id` dəyəri olan məhsullarda bu dəyişən istifadə edilmir: `check-price` həmin məhsulun sahibinin `telegram_chat_links` cədvəlində təsdiqlənmiş şəxsi chat əlaqəsini tələb edir.
 
-Hazırkı `check-price` implementasiyası bütün məhsullar üçün bir ümumi `TELEGRAM_CHAT_ID` istifadə edir. Bu, fərdi istifadəçi bildirişləri deyil. Bir neçə Auth istifadəçisi məhsul izləyirsə, bildirişlər eyni Telegram çatına gedə bilər. Çoxistifadəçili istifadəyə keçməzdən əvvəl hər istifadəçi üçün ayrıca, təsdiqlənmiş Telegram chat əlaqəsi və istifadəçi səviyyəli bildiriş parametrləri qurulmalıdır. Bu əlaqə qurulmayıbsa, real istifadəçilərin şəxsi məhsul izləməsi üçün ümumi Telegram botunu aktiv etməyin.
+Yeni istifadəçilər dashboard-dan öz Telegram hesablarını ayrıca bağlamalıdır. Linklənməmiş hesabın məhsulu üçün bildiriş yaranarsa, qiymət müşahidəsi irəli çəkilmir və növbəti scheduler yoxlamasında bildiriş yenidən cəhd edilir. Eyni Telegram chat ID-si iki dashboard hesabına bağlana bilməz.
 
 ## 9. GitHub Actions secrets və plan
 
