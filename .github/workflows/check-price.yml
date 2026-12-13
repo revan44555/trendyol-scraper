@@ -86,11 +86,11 @@ jobs:
           import re
           from pathlib import Path
           html = Path("docs/index.html").read_text(encoding="utf-8")
-          scripts = re.findall(r"<script(?:\\s[^>]*)?>(.*?)</script>", html, flags=re.S | re.I)
+          scripts = re.findall(r"<script[^>]*>(.*?)</script>", html, flags=re.S | re.I)
           inline = [script for script in scripts if script.strip()]
           if not inline:
               raise SystemExit("No inline dashboard JavaScript found")
-          Path("/tmp/dashboard-inline.js").write_text("\\n".join(inline), encoding="utf-8")
+          Path("/tmp/dashboard-inline.js").write_text("\n".join(inline), encoding="utf-8")
           PY
           node --check /tmp/dashboard-inline.js
 
