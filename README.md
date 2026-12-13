@@ -17,6 +17,7 @@ Bu repozitoriyada iki əlaqəli hissə var:
 - Autentifikasiyalı dashboard: məhsul əlavə etmək, hədəf qiyməti dəyişmək və məhsulu silmək.
 - GitHub Actions vasitəsilə hər 3 saatdan bir qiymət yoxlaması.
 - Qiymət dəyişməsi və hədəf qiymət bildirişləri Telegram-a göndərilir.
+- Hər hesab öz Telegram şəxsi çatını birdəfəlik təsdiq linki ilə bağlaya bilər; məhsul xəbərdarlıqları sahibinin çatına yönləndirilir.
 
 ## Arxitektura
 
@@ -142,8 +143,12 @@ Supabase Edge Function `check-price` üçün aşağıdakı server secrets də ko
 - `SUPABASE_URL`
 - `SUPABASE_SERVICE_ROLE_KEY`
 - `TELEGRAM_BOT_TOKEN`
-- `TELEGRAM_CHAT_ID`
+- `TELEGRAM_CHAT_ID` — yalnız köhnə, istifadəçiyə bağlanmamış məhsullar üçün legacy fallback.
+- `TELEGRAM_BOT_USERNAME` — bot username-i, `@` olmadan.
+- `TELEGRAM_WEBHOOK_SECRET` — Telegram webhook-un secret header-ı.
 - `SCHEDULER_SECRET` — GitHub Actions bridge ilə eyni dəyər; `check-price` bu başlıqsız çağırışları rədd edir.
+
+Fərdi Telegram linkləmə üçün `supabase/migrations/202612130004_telegram_user_links.sql` migration-ını tətbiq edin, `telegram-link` Edge Function-u deploy edin və Bot API `setWebhook` metodunu `docs/DASHBOARD_SETUP.md` təlimatına uyğun konfiqurasiya edin.
 
 ## Testlər
 
