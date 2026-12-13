@@ -9,23 +9,66 @@ on:
     paths:
       - "docs/**"
       - "dashboard/**"
-      - ".github/workflows/check-price.yml"
+      - "supabase/**"
+      - ".github/workflows/**"
+      - "requirements.txt"
+      - "bridge_check_price.py"
+      - "trendyol/**"
+      - "tests/**"
+      - "*.py"
+  pull_request:
+    branches:
+      - master
+    paths:
+      - "docs/**"
+      - "dashboard/**"
+      - "supabase/**"
+      - ".github/workflows/**"
+      - "requirements.txt"
+      - "bridge_check_price.py"
+      - "trendyol/**"
+      - "tests/**"
+      - "*.py"
   workflow_dispatch:
-
-permissions:
-  contents: read
-  pages: write
-  id-token: write
 
 concurrency:
   group: trendyol-price-check
   cancel-in-progress: false
 
 jobs:
+  test:
+    if: github.event_name == 'push' || github.event_name == 'pull_request' || github.event_name == 'workflow_dispatch'
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    permissions:
+      contents: read
+    steps:
+      - name: Check out repository
+        uses: actions/checkout@v4
+
+      - name: Set up Python
+        uses: actions/setup-python@v5
+        with:
+          python-version: "3.11"
+          cache: "pip"
+
+      - name: Install test dependencies
+        run: |
+          python -m pip install --upgrade pip
+          python -m pip install -r requirements.txt
+
+      - name: Compile Python sources
+        run: python -m compileall -q bridge_check_price.py trendyol tests
+
+      - name: Run unit tests
+        run: python -m pytest -q
+
   check-prices:
     if: github.event_name == 'schedule' || github.event_name == 'workflow_dispatch'
     runs-on: ubuntu-latest
     timeout-minutes: 15
+    permissions:
+      contents: read
     steps:
       - name: Check out repository
         uses: actions/checkout@v4
@@ -37,7 +80,9 @@ jobs:
           cache: "pip"
 
       - name: Install scraper dependencies
-        run: python -m pip install --upgrade pip && python -m pip install -r requirements.txt
+        run: |
+          python -m pip install --upgrade pip
+          python -m pip install -r requirements.txt
 
       - name: Fetch prices and notify Supabase
         env:
@@ -48,6 +93,11 @@ jobs:
   deploy-pages:
     if: github.event_name == 'push' || github.event_name == 'workflow_dispatch'
     runs-on: ubuntu-latest
+    timeout-minutes: 15
+    permissions:
+      contents: read
+      pages: write
+      id-token: write
     environment:
       name: github-pages
       url: ${{ steps.deployment.outputs.page_url }}
