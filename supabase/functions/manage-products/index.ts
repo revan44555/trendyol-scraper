@@ -25,7 +25,7 @@ async function resolveProductUrl(raw: string): Promise<{ url: string; productId:
     throw new AppError("Düzgün Trendyol məhsul linki daxil edin.");
   }
   const host = parsed.hostname.toLowerCase();
-  if (parsed.protocol !== "https:" || (parsed.port && parsed.port !== "443")) {
+  if (parsed.protocol !== "https:" || (parsed.port && parsed.port !== "443") || parsed.username || parsed.password) {
     throw new AppError("Yalnız HTTPS Trendyol məhsul linkləri qəbul edilir.");
   }
   if (isShortLinkHost(host)) {
@@ -33,7 +33,7 @@ async function resolveProductUrl(raw: string): Promise<{ url: string; productId:
     for (let hop = 0; hop < 5; hop++) {
       const current = new URL(target);
       const currentHost = current.hostname.toLowerCase();
-      if ((current.port && current.port !== "443") || !(isShortLinkHost(currentHost) || isTrendyolHost(currentHost))) {
+      if ((current.port && current.port !== "443") || current.username || current.password || !(isShortLinkHost(currentHost) || isTrendyolHost(currentHost))) {
         throw new AppError("Qısa link etibarlı Trendyol ünvanına yönləndirmir.");
       }
       if (isTrendyolHost(currentHost)) return validateProductUrl(target);
@@ -116,7 +116,7 @@ async function fetchProduct(rawUrl: string) {
 
   for (let hop = 0; hop <= 5; hop++) {
     const parsed = new URL(target);
-    if (parsed.protocol !== "https:" || (parsed.port && parsed.port !== "443") || !isTrendyolHost(parsed.hostname)) {
+    if (parsed.protocol !== "https:" || (parsed.port && parsed.port !== "443") || parsed.username || parsed.password || !isTrendyolHost(parsed.hostname)) {
       throw new AppError("Trendyol yönləndirməsi etibarlı domenə aparmır.");
     }
     response = await fetch(target, {
@@ -145,7 +145,7 @@ async function fetchProduct(rawUrl: string) {
     );
   }
   const finalUrl = new URL(response.url || target);
-  if (finalUrl.protocol !== "https:" || (finalUrl.port && finalUrl.port !== "443") || !isTrendyolHost(finalUrl.hostname)) {
+  if (finalUrl.protocol !== "https:" || (finalUrl.port && finalUrl.port !== "443") || finalUrl.username || finalUrl.password || !isTrendyolHost(finalUrl.hostname)) {
     throw new AppError("Trendyol cavabı etibarlı domenə aid deyil.", 502);
   }
   const html = await response.text();
