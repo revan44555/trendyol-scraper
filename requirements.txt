@@ -5,3 +5,4 @@ beautifulsoup4
 lxml
 marshmallow
 pytest
+redis>=5.0,<7
