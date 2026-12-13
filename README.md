@@ -19,6 +19,7 @@ Bu repozitoriyada iki əlaqəli hissə var:
 - GitHub Actions vasitəsilə hər 3 saatdan bir qiymət yoxlaması.
 - Qiymət dəyişməsi və hədəf qiymət bildirişləri Telegram-a göndərilir.
 - Hər hesab öz Telegram şəxsi çatını birdəfəlik təsdiq linki ilə bağlaya bilər; məhsul xəbərdarlıqları sahibinin çatına yönləndirilir.
+- Telegram xəbərdarlıqları server-side outbox-da saxlanılır, göndəriş cəhdləri izlənir və uğursuz göndərişlər növbəti planlı yoxlamada təkrar edilir.
 
 ## Arxitektura
 
