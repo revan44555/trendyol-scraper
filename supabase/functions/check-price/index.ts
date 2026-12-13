@@ -93,22 +93,6 @@ Deno.serve(async (req) => {
     });
     if (historyError) throw new Error("Price history could not be saved.");
 
-    // Update the current value before sending notifications, avoiding repeated
-    // price-change alerts on the next scheduled poll.
-    const update: Record<string, unknown> = {
-      current_price_tl: newPrice,
-      updated_at: new Date().toISOString(),
-    };
-    if (targetAlert) update.last_notified_price_tl = newPrice;
-    if (!targetMet && product.last_notified_price_tl != null) {
-      update.last_notified_price_tl = null;
-    }
-    const { error: updateError } = await supabase
-      .from("tracked_products")
-      .update(update)
-      .eq("id", productId);
-    if (updateError) throw new Error("Product price could not be updated.");
-
     let notified = false;
     if (targetAlert) {
       const message =
@@ -136,6 +120,25 @@ Deno.serve(async (req) => {
       await sendTelegram(botToken, chatId, message);
       notified = true;
     }
+
+    // Persist the new state only after Telegram accepted the alert.
+    // This gives alert delivery at-least-once semantics: a Telegram failure
+    // leaves the old price in place so the next scheduled poll retries it.
+    // A database failure after Telegram success can still cause a duplicate;
+    // a durable outbox is the follow-up for stronger delivery guarantees.
+    const update: Record<string, unknown> = {
+      current_price_tl: newPrice,
+      updated_at: new Date().toISOString(),
+    };
+    if (targetAlert) update.last_notified_price_tl = newPrice;
+    if (!targetMet && product.last_notified_price_tl != null) {
+      update.last_notified_price_tl = null;
+    }
+    const { error: updateError } = await supabase
+      .from("tracked_products")
+      .update(update)
+      .eq("id", productId);
+    if (updateError) throw new Error("Product price could not be updated.");
 
     return json({
       ok: true,
