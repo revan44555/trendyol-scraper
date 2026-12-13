@@ -260,7 +260,7 @@ document.getElementById("telegram-disconnect-button").addEventListener("click",a
   finally{button.disabled=false}
 });
 document.getElementById("logout-button").addEventListener("click",async()=>{if(supabase)await supabase.auth.signOut()});
-document.getElementById("refresh-button").addEventListener("click",async()=>{try{await loadData();await refreshTelegramLinkStatus()}catch(e){setStatus("Yeniləmə xətası","bad");console.error(e)}});
+document.getElementById("refresh-button").addEventListener("click",async()=>{try{await Promise.all([loadData(),loadFxRate(),refreshTelegramLinkStatus()])}catch(e){setStatus("Yeniləmə xətası","bad");console.error(e)}});
 document.getElementById("product-select").addEventListener("change",renderChart);document.getElementById("period-select").addEventListener("change",renderChart);
 document.querySelectorAll("[data-view]").forEach(button=>button.addEventListener("click",()=>activateView(button.dataset.view)));
 init().catch(err=>{console.error("Dashboard initialization failed:",err);notice(authMessage,"Dashboard başladılarkən xəta: "+(err.message||String(err)),"error");setStatus("Bağlantı xətası","bad")});
