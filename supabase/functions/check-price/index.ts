@@ -66,10 +66,9 @@ Deno.serve(async (req) => {
   try {
     const supabaseUrl = Deno.env.get("SUPABASE_URL");
     const serviceKey = Deno.env.get("SUPABASE_SERVICE_ROLE_KEY");
-    const botToken = Deno.env.get("TELEGRAM_BOT_TOKEN");
-    const chatId = Deno.env.get("TELEGRAM_CHAT_ID");
+    const botToken = Deno.env.get("TELEGRAM_BOT_TOKEN") || "";
     const schedulerSecret = Deno.env.get("SCHEDULER_SECRET");
-    if (!supabaseUrl || !serviceKey || !botToken || !chatId || !schedulerSecret) {
+    if (!supabaseUrl || !serviceKey || !schedulerSecret) {
       throw new Error("Server secrets are not configured.");
     }
 
@@ -98,7 +97,7 @@ Deno.serve(async (req) => {
     });
     const { data: product, error: readError } = await supabase
       .from("tracked_products")
-      .select("id,title,url,current_price_tl,target_price_tl,tl_to_azn_rate,last_notified_price_tl")
+      .select("id,user_id,title,url,current_price_tl,target_price_tl,tl_to_azn_rate,last_notified_price_tl")
       .eq("id", productId)
       .single();
     if (readError || !product) throw new Error("Tracked product was not found.");
@@ -114,17 +113,36 @@ Deno.serve(async (req) => {
 
     const decision = decideAlert({ oldPrice, newPrice, targetPrice, lastNotifiedPrice: lastNotified });
 
-    // 1. Notify first. A Telegram failure throws here: nothing below runs, so the
-    //    stored price, the notified marker and the history stay as they were and the
-    //    next scheduled run retries the same alert.
+    // User-owned products are sent only to that owner's verified private chat.
+    // Legacy unassigned rows may continue using the legacy global chat ID.
+    let destinationChatId: string | null = null;
+    if (product.user_id) {
+      const { data: link, error: linkError } = await supabase
+        .from("telegram_chat_links")
+        .select("chat_id")
+        .eq("user_id", product.user_id)
+        .maybeSingle();
+      if (linkError) throw new Error("Telegram link could not be loaded.");
+      destinationChatId = link?.chat_id ? String(link.chat_id) : null;
+    } else {
+      destinationChatId = Deno.env.get("TELEGRAM_CHAT_ID") || null;
+    }
+
+    // If a user has not linked Telegram yet, keep the target-alert marker unchanged
+    // so the notification can be delivered after they complete linking.
     let notified = false;
-    if (decision.notificationType === "target") {
-      await sendTelegram(botToken, chatId, targetMessage(title, url, newPrice, priceAzn, targetPrice!, oldPrice));
-      notified = true;
-    } else if (decision.notificationType === "price_change") {
-      await sendTelegram(botToken, chatId, priceChangeMessage(title, url, oldPrice!, newPrice, priceAzn,
-        decision.changePct, decision.delta, targetPrice));
-      notified = true;
+    if (decision.notificationType && destinationChatId) {
+      if (!botToken) throw new Error("TELEGRAM_BOT_TOKEN is not configured.");
+      if (decision.notificationType === "target") {
+        await sendTelegram(botToken, destinationChatId,
+          targetMessage(title, url, newPrice, priceAzn, targetPrice!, oldPrice));
+        notified = true;
+      } else if (decision.notificationType === "price_change") {
+        await sendTelegram(botToken, destinationChatId,
+          priceChangeMessage(title, url, oldPrice!, newPrice, priceAzn,
+            decision.changePct, decision.delta, targetPrice));
+        notified = true;
+      }
     }
 
     // 2. Persist the new state. If this write fails after Telegram accepted the alert,
@@ -133,7 +151,8 @@ Deno.serve(async (req) => {
       current_price_tl: newPrice,
       updated_at: new Date().toISOString(),
     };
-    if (decision.nextLastNotifiedPrice !== undefined) {
+    if (decision.nextLastNotifiedPrice !== undefined &&
+      (!decision.notificationType || notified)) {
       update.last_notified_price_tl = decision.nextLastNotifiedPrice;
     }
     const { error: updateError } = await supabase
@@ -188,6 +207,7 @@ Deno.serve(async (req) => {
       change_percent: Number(decision.changePct.toFixed(2)),
       filtered_below_3_percent: decision.changed && decision.changePct < 3 && !decision.targetAlert,
       notified,
+      notification_skipped: Boolean(decision.notificationType && !destinationChatId),
       notification_type: decision.notificationType,
     });
   } catch (error) {
