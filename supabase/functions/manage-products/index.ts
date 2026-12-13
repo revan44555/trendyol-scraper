@@ -1,6 +1,7 @@
 import { createClient } from "https://esm.sh/@supabase/supabase-js@2";
 import { AppError } from "./errors.ts";
 import { isShortLinkHost, isTrendyolHost, validateProductUrl } from "./product_url.ts";
+import { parseVariantOptions } from "./product_variants.ts";
 
 const ALLOWED_ORIGIN = "https://revan44555.github.io";
 const MAX_TARGET_PRICE_TL = 10_000_000;
@@ -189,7 +190,42 @@ async function fetchProduct(rawUrl: string) {
     current_price_tl: currentPrice,
     currency: "TRY",
     in_stock: Boolean(product.inStock),
+    product_group_id: product.productGroupId ? String(product.productGroupId) : null,
   };
+}
+
+async function fetchVariantOptions(productId: string, groupId: string) {
+  if (!/^\\d{1,20}$/.test(groupId) || /^0+$/.test(groupId)) return [];
+  const endpoint = new URL(
+    "https://apigw.trendyol.com/discovery-storefront-trproductgw-service/api/slicing-attributes/product-group/" +
+      groupId + "/slicing-attributes",
+  );
+  endpoint.searchParams.set("contentId", productId);
+  endpoint.searchParams.set("channelId", "1");
+  const controller = new AbortController();
+  const timeout = setTimeout(() => controller.abort(), 8_000);
+  try {
+    const response = await fetch(endpoint, {
+      headers: {
+        "Accept": "application/json, text/plain, */*",
+        "Accept-Language": "tr-TR,tr;q=0.9,en;q=0.8",
+        "Origin": "https://www.trendyol.com",
+        "Referer": "https://www.trendyol.com/",
+        "x-agentname": "web",
+        "x-platform": "web",
+        "Cookie": "storefrontId=1; countryCode=TR; language=tr; platform=web",
+      },
+      signal: controller.signal,
+    });
+    if (!response.ok) throw new Error("Trendyol variant API HTTP " + response.status);
+    return parseVariantOptions(await response.json());
+  } catch (error) {
+    // Variant discovery is optional: the main product preview remains usable.
+    console.warn("Trendyol variant options unavailable:", error);
+    return [];
+  } finally {
+    clearTimeout(timeout);
+  }
 }
 
 Deno.serve(async (req) => {
@@ -265,7 +301,10 @@ Deno.serve(async (req) => {
 
     if (action === "preview") {
       const product = await fetchProduct(String(body.url || ""));
-      return json({ ok: true, product });
+      const variants = product.product_group_id
+        ? await fetchVariantOptions(product.trendyol_product_id, product.product_group_id)
+        : [];
+      return json({ ok: true, product: { ...product, variants } });
     }
 
     if (action === "create") {
