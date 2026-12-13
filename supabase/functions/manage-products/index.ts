@@ -1,6 +1,6 @@
 import { createClient } from "https://esm.sh/@supabase/supabase-js@2";
 import { AppError } from "./errors.ts";
-import { isTrendyolHost, validateProductUrl } from "./product_url.ts";
+import { isShortLinkHost, isTrendyolHost, validateProductUrl } from "./product_url.ts";
 
 const ALLOWED_ORIGIN = "https://revan44555.github.io";
 const corsHeaders = {
@@ -32,7 +32,7 @@ async function resolveProductUrl(raw: string): Promise<{ url: string; productId:
     for (let hop = 0; hop < 5; hop++) {
       const current = new URL(target);
       const currentHost = current.hostname.toLowerCase();
-      if ((current.port && current.port !== "443") || !(currentHost === "ty.gl" || currentHost.endsWith(".ty.gl") || isTrendyolHost(currentHost))) {
+      if ((current.port && current.port !== "443") || !(isShortLinkHost(currentHost) || isTrendyolHost(currentHost))) {
         throw new AppError("Qısa link etibarlı Trendyol ünvanına yönləndirmir.");
       }
       if (isTrendyolHost(currentHost)) return validateProductUrl(target);
