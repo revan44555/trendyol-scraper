@@ -2,6 +2,7 @@
 """Fetch current Trendyol TR prices and submit them to the existing Supabase Edge Function."""
 import json
 import os
+import re
 import sys
 import time
 import urllib.error
@@ -37,6 +38,10 @@ def extract_product_id(url: str) -> str:
     candidate = url.strip()
 
     for _ in range(4):
+        if candidate.startswith("/"):
+            candidate = "https://www.trendyol.com" + candidate
+        elif candidate.startswith("//"):
+            candidate = "https:" + candidate
         parsed = urllib.parse.urlparse(candidate)
         host = (parsed.hostname or "").lower()
         if parsed.scheme not in ("http", "https") or not host:
@@ -52,7 +57,7 @@ def extract_product_id(url: str) -> str:
             candidate = nested[0].strip()
             continue
 
-        match = __import__("re").search(r"-p-(\\d+)(?:/|$)", parsed.path)
+        match = re.search(r"-p-(\d+)(?:/|$)", parsed.path)
         if match:
             product_id = match.group(1)
             print(f"Extracted Trendyol product ID: {product_id}")
