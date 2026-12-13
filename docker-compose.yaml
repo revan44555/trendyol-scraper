@@ -3,9 +3,11 @@ services:
     build: .
     restart: unless-stopped
     ports:
-      # Published on localhost only: the API is unauthenticated and unthrottled.
+      # Published on localhost only. The container binds 0.0.0.0 internally,
+      # and run.py refuses that without an API key, so API_KEY is required.
       - "127.0.0.1:8000:8000"
     environment:
       - PORT=8000
+      - API_KEY=${API_KEY:?set API_KEY in .env or the shell before docker compose up}
       # Optional — Trendyol answers a plain server IP, so leave this unset.
       # - TRENDYOL_PROXY=http://user:pass@host:port
