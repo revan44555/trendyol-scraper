@@ -11,9 +11,10 @@ Supabase Dashboard-da **Authentication → Users** bölməsinə keçin və **Add
 
 ## 2. SQL migration-ları
 
-SQL Editor-də migration fayllarını layihənin mövcud vəziyyətinə uyğun tətbiq edin:
+SQL Editor-də migration fayllarını aşağıdakı ardıcıllıqla tətbiq edin:
 
-- `202612130001_price_history.sql` — yeni quraşdırmada qiymət tarixçəsi cədvəlini və indeksini yaradır. Əgər cədvəl artıq mövcuddursa, onu silməyin və yenidən yaratmayın.
+- `202612120000_tracked_products_base.sql` — ilkin `tracked_products` cədvəlini və əsas sütunları yaradır. Yalnız bu baza cədvəli hələ mövcud deyilsə icra edin; mövcud məlumatlı cədvəli drop etməyin.
+- `202612130001_price_history.sql` — qiymət tarixçəsi cədvəlini/indeksini yaradır və server tərəfdə yazma üçün `service_role` INSERT icazəsini verir. Əgər cədvəl artıq mövcuddursa, onu silməyin və yenidən yaratmayın.
 - `202612130002_secure_dashboard_read_access.sql` — `user_id`, tarixçə foreign key/RLS siyasətləri və authenticated oxu icazələrini qurur.
 - `202612130003_product_management.sql` — `image_url` və `trendyol_product_id` sütunlarını, məhsul sahibinə görə indeksləri və eyni Trendyol məhsulunun eyni istifadəçi tərəfindən təkrar izlənməsini önləyən unique index-i əlavə edir.
 
@@ -81,7 +82,11 @@ Mövcud `check-price` Edge Function-u saxlayın və Supabase Function secrets b�
 
 Bu function qiymət müşahidəsini tarixçəyə yazır, qiymət dəyişikliyi/hədəf şərtini yoxlayır və uyğun bildirişi Telegram-a göndərir. Telegram mesajı uğurla qəbul edilmədən məhsulun cari qiyməti yenilənmir; DB yenilənməsi uğursuz olarsa təkrar bildiriş ehtimalı mövcuddur.
 
-## 7. GitHub Actions secrets və plan
+## 7. Telegram bildirişlərinin hazırkı məhdudiyyəti
+
+Hazırkı `check-price` implementasiyası bütün məhsullar üçün bir ümumi `TELEGRAM_CHAT_ID` istifadə edir. Bu, fərdi istifadəçi bildirişləri deyil. Bir neçə Auth istifadəçisi məhsul izləyirsə, bildirişlər eyni Telegram çatına gedə bilər. Çoxistifadəçili istifadəyə keçməzdən əvvəl hər istifadəçi üçün ayrıca, təsdiqlənmiş Telegram chat əlaqəsi və istifadəçi səviyyəli bildiriş parametrləri qurulmalıdır. Bu əlaqə qurulmayıbsa, real istifadəçilərin şəxsi məhsul izləməsi üçün ümumi Telegram botunu aktiv etməyin.
+
+## 8. GitHub Actions secrets və plan
 
 GitHub repository → **Settings → Secrets and variables → Actions** bölməsində aşağıdakı repository secrets-ləri yaradın:
 
@@ -93,7 +98,7 @@ Workflow `.github/workflows/check-price.yml` hər 3 saatdan bir UTC vaxtı ilə 
 
 Workflow-u GitHub Actions səhifəsindən manual başlatmaq mümkündür. Manual run zamanı `run_price_check` seçimi aktivdirsə, canlı qiymət yoxlaması və uyğun Telegram bildirişləri baş verə bilər.
 
-## 8. GitHub Pages
+## 9. GitHub Pages
 
 Repository **Settings → Pages** bölməsində Pages-in GitHub Actions ilə deploy edildiyini yoxlayın. Mövcud workflow `docs/` qovluğunu yayımlayır; giriş faylı `docs/index.html`-dir.
 
@@ -105,7 +110,7 @@ Dashboard-a Auth hesabı ilə daxil olun. GitHub Pages deploy-u tamamlandıqdan 
 5. Hədəf qiymət daxil edib məhsulu yadda saxlayın.
 6. Məhsulun `tracked_products` cədvəlinə, ilkin qiymət müşahidəsinin `price_history` cədvəlinə yazıldığını yoxlayın.
 
-## 9. Təhlükəsizlik və əməliyyat yoxlamaları
+## 10. Təhlükəsizlik və əməliyyat yoxlamaları
 
 - Çıxış edilmiş (signed-out) istifadəçi məhsul və tarixçə məlumatı görməməlidir.
 - Daxil olmuş istifadəçi yalnız öz `user_id` dəyərinə aid məhsulları görməlidir.
@@ -113,6 +118,7 @@ Dashboard-a Auth hesabı ilə daxil olun. GitHub Pages deploy-u tamamlandıqdan 
 - Başqa istifadəçiyə aid məhsulun ID-si ilə update/delete cəhdi uğursuz olmalıdır.
 - GitHub Actions qiymət yoxlaması üçün mövcud secrets-lərdən istifadə etməlidir.
 - Telegram bot tokeni və Supabase service-role secret heç vaxt repository fayllarında olmamalıdır.
+- Hazırkı ümumi `TELEGRAM_CHAT_ID` fərdi istifadəçi bildirişi kimi qəbul edilməməlidir.
 
 ## Qeydlər
 
@@ -121,7 +127,7 @@ Dashboard-a Auth hesabı ilə daxil olun. GitHub Pages deploy-u tamamlandıqdan 
 - Məhsulun silinməsi migration-larda qurulan `ON DELETE CASCADE` foreign key vasitəsilə əlaqəli qiymət tarixçəsini də silir. Tarixçəni saxlamaq lazımdırsa, silmə əməliyyatından əvvəl ayrıca arxiv siyasəti qurun.
 - GitHub Actions CI testləri sintaksis, Python testləri və TypeScript yoxlamalarını təsdiqləyir; bu yoxlamalar real Trendyol sorğusunu, deploy edilmiş Edge Function-u və Telegram çatdırılmasını avtomatik sübut etmir.
 
-## 9. Şifrə bərpası (Supabase Auth ayarları)
+## 11. Şifrə bərpası (Supabase Auth ayarları)
 
 Dashboard-dakı "Şifrəni unutdum?" axını kodda düzəldilib, lakin bərpa e-poçtunun gəlməsi Supabase layihəsinin ayarlarından asılıdır. Aşağıdakıları Supabase paneldə yoxlayın:
 
