@@ -1,0 +1,295 @@
+import { createClient } from "https://esm.sh/@supabase/supabase-js@2";
+
+const ALLOWED_ORIGIN = "https://revan44555.github.io";
+const corsHeaders = {
+  "Access-Control-Allow-Origin": ALLOWED_ORIGIN,
+  "Access-Control-Allow-Headers": "authorization, x-client-info, apikey, content-type",
+  "Access-Control-Allow-Methods": "POST, OPTIONS",
+  "Vary": "Origin",
+};
+
+const json = (body: unknown, status = 200) =>
+  new Response(JSON.stringify(body), {
+    status,
+    headers: { ...corsHeaders, "Content-Type": "application/json" },
+  });
+
+function isTrendyolHost(host: string) {
+  return /(^|\.)trendyol\.(com|ae|sa)$/i.test(host);
+}
+
+function validateProductUrl(raw: string): { url: string; productId: string } {
+  let parsed: URL;
+  try {
+    parsed = new URL(raw.trim());
+  } catch {
+    throw new Error("Düzgün Trendyol məhsul linki daxil edin.");
+  }
+  if (parsed.protocol !== "https:" || !isTrendyolHost(parsed.hostname)) {
+    throw new Error("Yalnız HTTPS Trendyol məhsul linkləri qəbul edilir.");
+  }
+
+  if (/\/select-country\/?$/i.test(parsed.pathname)) {
+    const nested = parsed.searchParams.get("cb") || parsed.searchParams.get("url");
+    if (!nested) throw new Error("Trendyol yönləndirmə linkində məhsul ünvanı yoxdur.");
+    return validateProductUrl(nested);
+  }
+
+  const match = parsed.pathname.match(/-p-(\d{3,12})(?:\/|$)/i);
+  if (!match) throw new Error("Linkdə Trendyol məhsul ID-si tapılmadı.");
+  parsed.hash = "";
+  return { url: parsed.toString(), productId: match[1] };
+}
+
+function extractSharedProps(html: string) {
+  const marker = 'window["__envoy__SHARED_PROPS"]=';
+  const start = html.indexOf(marker);
+  if (start < 0) return null;
+  const first = start + marker.length;
+  if (html[first] !== "{") return null;
+
+  let depth = 0;
+  let inString = false;
+  let escaped = false;
+  for (let i = first; i < html.length; i++) {
+    const char = html[i];
+    if (inString) {
+      if (escaped) escaped = false;
+      else if (char === "\\") escaped = true;
+      else if (char === '"') inString = false;
+      continue;
+    }
+    if (char === '"') inString = true;
+    else if (char === "{") depth++;
+    else if (char === "}") {
+      depth--;
+      if (depth === 0) {
+        try {
+          return JSON.parse(html.slice(first, i + 1));
+        } catch {
+          return null;
+        }
+      }
+    }
+  }
+  return null;
+}
+
+function moneyValue(value: unknown): number | null {
+  if (typeof value === "number" && Number.isFinite(value)) return value;
+  if (value && typeof value === "object" && "value" in value) {
+    const nested = (value as { value?: unknown }).value;
+    return typeof nested === "number" && Number.isFinite(nested) ? nested : null;
+  }
+  return null;
+}
+
+function imageUrl(value: unknown): string | null {
+  if (typeof value !== "string" || !value.trim()) return null;
+  let candidate = value.trim();
+  if (candidate.startsWith("//")) candidate = "https:" + candidate;
+  else if (candidate.startsWith("/")) candidate = "https://cdn.dsmcdn.com" + candidate;
+  try {
+    const parsed = new URL(candidate);
+    if (parsed.protocol !== "https:" || !/(^|\.)dsmcdn\.com$/i.test(parsed.hostname)) return null;
+    return candidate.replace(/\/mnresize\/[^/]*\/[^/]*\//, "/");
+  } catch {
+    return null;
+  }
+}
+
+async function fetchProduct(rawUrl: string) {
+  const initial = validateProductUrl(rawUrl);
+  let target = initial.url;
+  let response: Response | null = null;
+
+  for (let hop = 0; hop <= 5; hop++) {
+    const parsed = new URL(target);
+    if (parsed.protocol !== "https:" || !isTrendyolHost(parsed.hostname)) {
+      throw new Error("Trendyol yönləndirməsi etibarlı domenə aparmır.");
+    }
+    response = await fetch(target, {
+      redirect: "manual",
+      headers: {
+        "User-Agent": "Mozilla/5.0 (compatible; TrendyolPriceTracker/1.0)",
+        "Accept": "text/html,application/xhtml+xml",
+        "Accept-Language": "tr-TR,tr;q=0.9,en;q=0.7",
+      },
+    });
+
+    if ([301, 302, 303, 307, 308].includes(response.status)) {
+      const location = response.headers.get("location");
+      if (!location || hop === 5) throw new Error("Trendyol yönləndirməsi tamamlanmadı.");
+      target = new URL(location, target).toString();
+      continue;
+    }
+    break;
+  }
+
+  if (!response || !response.ok) {
+    const status = response?.status ?? 502;
+    throw new Error(status === 404 ? "Trendyol məhsulu tapılmadı." : `Trendyol məhsul səhifəsi açıla bilmədi (HTTP ${status}).`);
+  }
+  const finalUrl = new URL(response.url || target);
+  if (finalUrl.protocol !== "https:" || !isTrendyolHost(finalUrl.hostname)) {
+    throw new Error("Trendyol cavabı etibarlı domenə aid deyil.");
+  }
+  const html = await response.text();
+  if (html.length > 5_000_000) throw new Error("Məhsul səhifəsinin cavabı gözləniləndən böyükdür.");
+
+  const props = extractSharedProps(html);
+  const product = props?.product;
+  if (!product || !product.id) throw new Error("Məhsul məlumatı Trendyol səhifəsindən oxunmadı.");
+
+  const listing = product.merchantListing && typeof product.merchantListing === "object"
+    ? product.merchantListing : {};
+  const winner = listing.winnerVariant && typeof listing.winnerVariant === "object"
+    ? listing.winnerVariant : {};
+  const price = winner.price && typeof winner.price === "object" ? winner.price : {};
+  const currentPrice = moneyValue(price.discountedPrice) ?? moneyValue(price.sellingPrice);
+  const currency = String(price.currency || "TRY").toUpperCase();
+  if (currency !== "TRY" && currency !== "TL") {
+    throw new Error(`Bu məhsulun valyutası ${currency}-dir. Hazırda yalnız Türkiyə mağazasının TRY qiymətləri izlənir.`);
+  }
+  if (currentPrice === null || currentPrice <= 0) {
+    throw new Error("Məhsulun etibarlı cari qiyməti tapılmadı.");
+  }
+
+  const images = Array.isArray(product.images) ? product.images : [];
+  const image = images.map(imageUrl).find(Boolean) || null;
+  const canonicalMatch = html.match(/<link\s+rel=["']canonical["']\s+href=["']([^"']+)["']/i);
+  let canonical = finalUrl.toString();
+  if (canonicalMatch) {
+    try {
+      const candidate = new URL(canonicalMatch[1], finalUrl);
+      if (candidate.protocol === "https:" && isTrendyolHost(candidate.hostname)) canonical = candidate.toString();
+    } catch { /* retain the validated final URL */ }
+  }
+
+  return {
+    trendyol_product_id: String(product.id),
+    title: String(product.name || "Trendyol məhsulu").trim().slice(0, 500),
+    url: canonical,
+    image_url: image,
+    current_price_tl: currentPrice,
+    currency: "TRY",
+    in_stock: Boolean(product.inStock),
+  };
+}
+
+Deno.serve(async (req) => {
+  const origin = req.headers.get("origin");
+  if (req.method === "OPTIONS") {
+    if (origin && origin !== ALLOWED_ORIGIN && !origin.startsWith("http://localhost:")) {
+      return new Response("Forbidden", { status: 403 });
+    }
+    return new Response("ok", { headers: corsHeaders });
+  }
+  if (req.method !== "POST") return json({ ok: false, error: "Method not allowed" }, 405);
+  if (origin && origin !== ALLOWED_ORIGIN && !origin.startsWith("http://localhost:")) {
+    return json({ ok: false, error: "Origin not allowed" }, 403);
+  }
+
+  try {
+    const authorization = req.headers.get("Authorization") || "";
+    const token = authorization.replace(/^Bearer\s+/i, "").trim();
+    if (!token) return json({ ok: false, error: "Authentication required" }, 401);
+
+    const supabaseUrl = Deno.env.get("SUPABASE_URL");
+    const serviceKey = Deno.env.get("SUPABASE_SERVICE_ROLE_KEY");
+    if (!supabaseUrl || !serviceKey) throw new Error("Server configuration is incomplete.");
+
+    const admin = createClient(supabaseUrl, serviceKey, {
+      auth: { persistSession: false, autoRefreshToken: false },
+    });
+    const { data: authData, error: authError } = await admin.auth.getUser(token);
+    if (authError || !authData.user) return json({ ok: false, error: "Invalid or expired session" }, 401);
+    const userId = authData.user.id;
+
+    const body = await req.json();
+    const action = String(body.action || "");
+    if (action === "preview") {
+      const product = await fetchProduct(String(body.url || ""));
+      return json({ ok: true, product });
+    }
+
+    if (action === "create") {
+      const targetPrice = Number(body.target_price_tl);
+      const rate = Number(body.tl_to_azn_rate ?? 0.05);
+      if (!Number.isFinite(targetPrice) || targetPrice <= 0) {
+        return json({ ok: false, error: "Hədəf qiymət sıfırdan böyük olmalıdır." }, 400);
+      }
+      if (!Number.isFinite(rate) || rate <= 0 || rate > 10) {
+        return json({ ok: false, error: "TL/AZN məzənnəsi etibarlı deyil." }, 400);
+      }
+
+      const product = await fetchProduct(String(body.url || ""));
+      const { data: duplicate, error: duplicateError } = await admin
+        .from("tracked_products").select("id")
+        .eq("user_id", userId).eq("url", product.url).maybeSingle();
+      if (duplicateError) throw duplicateError;
+      if (duplicate) return json({ ok: false, error: "Bu məhsul artıq izləmə siyahınızdadır." }, 409);
+
+      const productId = crypto.randomUUID();
+      const { error: insertError } = await admin.from("tracked_products").insert({
+        id: productId,
+        user_id: userId,
+        title: product.title,
+        url: product.url,
+        image_url: product.image_url,
+        current_price_tl: product.current_price_tl,
+        target_price_tl: targetPrice,
+        tl_to_azn_rate: rate,
+        last_notified_price_tl: null,
+        updated_at: new Date().toISOString(),
+      });
+      if (insertError) throw insertError;
+
+      const { error: historyError } = await admin.from("price_history").insert({
+        product_id: productId,
+        price_tl: product.current_price_tl,
+      });
+      if (historyError) {
+        await admin.from("tracked_products").delete().eq("id", productId).eq("user_id", userId);
+        throw new Error("Məhsulun ilkin qiymət tarixçəsi yazılmadı; əlavə etmə geri qaytarıldı.");
+      }
+      return json({ ok: true, product: { ...product, id: productId, target_price_tl: targetPrice } }, 201);
+    }
+
+    const productId = String(body.id || "").trim();
+    if (!/^[0-9a-f-]{36}$/i.test(productId)) {
+      return json({ ok: false, error: "Məhsul identifikatoru düzgün deyil." }, 400);
+    }
+
+    if (action === "update") {
+      const targetPrice = Number(body.target_price_tl);
+      if (!Number.isFinite(targetPrice) || targetPrice <= 0) {
+        return json({ ok: false, error: "Hədəf qiymət sıfırdan böyük olmalıdır." }, 400);
+      }
+      const { data, error } = await admin.from("tracked_products")
+        .update({ target_price_tl: targetPrice, updated_at: new Date().toISOString() })
+        .eq("id", productId).eq("user_id", userId)
+        .select("id,target_price_tl").maybeSingle();
+      if (error) throw error;
+      if (!data) return json({ ok: false, error: "Məhsul tapılmadı və ya bu hesaba aid deyil." }, 404);
+      return json({ ok: true, product: data });
+    }
+
+    if (action === "delete") {
+      const { data, error } = await admin.from("tracked_products")
+        .delete().eq("id", productId).eq("user_id", userId)
+        .select("id").maybeSingle();
+      if (error) throw error;
+      if (!data) return json({ ok: false, error: "Məhsul tapılmadı və ya bu hesaba aid deyil." }, 404);
+      return json({ ok: true, deleted: true });
+    }
+
+    return json({ ok: false, error: "Unknown action" }, 400);
+  } catch (error) {
+    console.error("manage-products error:", error);
+    return json({
+      ok: false,
+      error: error instanceof Error ? error.message : "Internal error",
+    }, 400);
+  }
+});
