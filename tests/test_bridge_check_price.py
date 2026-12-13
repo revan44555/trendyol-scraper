@@ -315,3 +315,29 @@ def test_fetch_tracked_products_rejects_content_range_length_mismatch(monkeypatc
     monkeypatch.setattr(bridge, "request_json", fake_request_json)
     with pytest.raises(RuntimeError, match="does not match"):
         bridge.fetch_tracked_products("https://example.supabase.co", {}, page_size=2)
+
+
+def test_select_seller_price_returns_main_offer_when_no_seller_is_selected():
+    details = {"price": {"current": 100}, "merchant": {"id": 10}, "other_merchants": []}
+    assert bridge.select_seller_price(details, None) == {"current": 100}
+
+
+def test_select_seller_price_returns_requested_alternative_offer():
+    details = {
+        "price": {"current": 100},
+        "merchant": {"id": 10},
+        "other_merchants": [{"id": 20, "price": {"current": 90, "currency": "TRY"}}],
+    }
+    assert bridge.select_seller_price(details, "20") == {"current": 90, "currency": "TRY"}
+
+
+def test_select_seller_price_fails_closed_when_offer_disappears():
+    details = {"price": {"current": 100}, "merchant": {"id": 10}, "other_merchants": []}
+    with pytest.raises(RuntimeError, match="no longer listed"):
+        bridge.select_seller_price(details, "20")
+
+
+def test_select_seller_price_does_not_fallback_when_offer_has_no_price():
+    details = {"price": {"current": 100}, "merchant": {"id": 10}, "other_merchants": [{"id": 20, "price": {}}]}
+    with pytest.raises(RuntimeError, match="no longer has a valid price"):
+        bridge.select_seller_price(details, "20")
