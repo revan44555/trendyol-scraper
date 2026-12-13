@@ -55,7 +55,11 @@ const SUPABASE_ANON_KEY = "YOUR_SUPABASE_PUBLISHABLE_OR_ANON_KEY";
 
 Bu iki dəyər brauzerdə istifadə üçün nəzərdə tutulub. **Service-role key, secret key, database password və Telegram tokenini HTML/JavaScript-ə yerləşdirməyin.**
 
-## 5. `manage-products` Edge Function
+## 5. TRY→AZN məzənnəsi
+
+Dashboard AZN qarşılığını ExchangeRate-API-nin `https://open.er-api.com/v6/latest/TRY` endpoint-indən alır. Bu açarsız endpoint gündəlik yenilənən istinad məzənnəsi qaytarır; cavabın `time_last_update_unix` və `time_next_update_unix` sahələri yoxlanılır. Brauzer cavabı növbəti yenilənmə vaxtına qədər `localStorage`-da keşləyir. Şəbəkə xətasında yalnız 72 saatdan köhnə olmayan keş istifadə edilir; etibarlı məzənnə yoxdursa dashboard AZN məbləğini göstərmir və yeni məhsul yaratmağı məzənnə gələnədək saxlayır. TRY qiymətləri və qiymət tarixçəsi dəyişdirilmir. Məzənnə bankın icra məzənnəsi deyil, gündəlik indikativ göstəricidir. Səhifədə mənbəyə attribution linki göstərilir.
+
+## 6. `manage-products` Edge Function
 
 Supabase-ə `supabase/functions/manage-products/index.ts` faylındakı kodu `manage-products` adı ilə deploy edin.
 
@@ -71,7 +75,7 @@ Function aşağıdakı autentifikasiyalı əməliyyatları təmin edir:
 
 Məhsul yaratdıqda ilk qiymət müşahidəsi `price_history` cədvəlinə yazılır. Məhsul preview-u hazırda Türkiyə Trendyol səhifəsində göstərilən əsas/winning offer qiymətini oxuyur; ölçü/rəng variantı və alternativ satıcı seçimi təqdim etmir.
 
-## 6. `check-price` və Telegram secrets
+## 7. `check-price` və Telegram secrets
 
 Mövcud `check-price` Edge Function-u saxlayın və Supabase Function secrets bölməsində bunların mövcudluğunu yoxlayın:
 

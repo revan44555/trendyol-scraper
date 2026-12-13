@@ -270,7 +270,7 @@ Deno.serve(async (req) => {
 
     if (action === "create") {
       const targetPrice = Number(body.target_price_tl);
-      const rate = Number(body.tl_to_azn_rate ?? 0.05);
+      const rate = Number(body.tl_to_azn_rate);
       if (!Number.isFinite(targetPrice) || targetPrice <= 0 || targetPrice > MAX_TARGET_PRICE_TL) {
         return json({ ok: false, error: "Hədəf qiymət 0 ilə 10000000 TL arasında olmalıdır." }, 400);
       }
