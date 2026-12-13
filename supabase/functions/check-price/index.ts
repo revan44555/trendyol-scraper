@@ -48,7 +48,7 @@ async function sha256Hex(value: string): Promise<string> {
 }
 
 async function deliverPendingNotifications(
-  supabase: ReturnType<typeof createClient>,
+  supabase: any,
   productId: string,
   destinationChatId: string | null,
   botToken: string,
@@ -195,7 +195,7 @@ Deno.serve(async (req) => {
     });
     const { data: product, error: readError } = await supabase
       .from("tracked_products")
-      .select("id,user_id,title,url,current_price_tl,target_price_tl,tl_to_azn_rate,last_notified_price_tl")
+      .select("id,user_id,title,url,current_price_tl,target_price_tl,tl_to_azn_rate,last_notified_price_tl,updated_at")
       .eq("id", productId)
       .single();
     if (readError || !product) throw new Error("Tracked product was not found.");
