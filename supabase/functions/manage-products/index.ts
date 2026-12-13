@@ -116,7 +116,7 @@ async function fetchProduct(rawUrl: string) {
 
   for (let hop = 0; hop <= 5; hop++) {
     const parsed = new URL(target);
-    if (parsed.protocol !== "https:" || !isTrendyolHost(parsed.hostname)) {
+    if (parsed.protocol !== "https:" || (parsed.port && parsed.port !== "443") || !isTrendyolHost(parsed.hostname)) {
       throw new AppError("Trendyol yönləndirməsi etibarlı domenə aparmır.");
     }
     response = await fetch(target, {
@@ -145,7 +145,7 @@ async function fetchProduct(rawUrl: string) {
     );
   }
   const finalUrl = new URL(response.url || target);
-  if (finalUrl.protocol !== "https:" || !isTrendyolHost(finalUrl.hostname)) {
+  if (finalUrl.protocol !== "https:" || (finalUrl.port && finalUrl.port !== "443") || !isTrendyolHost(finalUrl.hostname)) {
     throw new AppError("Trendyol cavabı etibarlı domenə aid deyil.", 502);
   }
   const html = await response.text();
