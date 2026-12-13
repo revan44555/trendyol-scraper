@@ -95,6 +95,7 @@ def test_health_endpoint_remains_public(monkeypatch):
 class FakeRedisRateLimiter:
     def __init__(self):
         self.entries = {}
+        self.now_ms = 100_000
 
     def eval(self, script, numkeys, key, now_ms, window_ms, limit, member):
         current = self.entries.setdefault(key, [])
@@ -114,18 +115,21 @@ def test_redis_rate_limit_is_shared_and_returns_retry_after(monkeypatch):
     monkeypatch.setattr(routes.config, "API_KEY", "")
     monkeypatch.setattr(routes.config, "RATE_LIMIT_REQUESTS", 2)
     monkeypatch.setattr(routes.config, "RATE_LIMIT_WINDOW_SECONDS", 60)
+    monkeypatch.setattr(routes.time, "time", lambda: 100)
 
-    assert routes._request_guard("/products/details", "192.0.2.20", "", now=100) is None
-    assert routes._request_guard("/products/details", "192.0.2.20", "", now=101) is None
+    assert routes._request_guard("/products/details", "192.0.2.20", "") is None
+    monkeypatch.setattr(routes.time, "time", lambda: 101)
+    assert routes._request_guard("/products/details", "192.0.2.20", "") is None
+    monkeypatch.setattr(routes.time, "time", lambda: 102)
     status, headers, payload = routes._request_guard(
-        "/products/details", "192.0.2.20", "", now=102
+        "/products/details", "192.0.2.20", ""
     )
     assert status == 429
     assert headers["Retry-After"] == "58"
     assert payload == {"error": "rate limit exceeded"}
 
     # A different source IP receives its own shared bucket.
-    assert routes._request_guard("/products/details", "192.0.2.21", "", now=102) is None
+    assert routes._request_guard("/products/details", "192.0.2.21", "") is None
 
 
 def test_redis_rate_limiter_fails_closed_when_unavailable(monkeypatch):
