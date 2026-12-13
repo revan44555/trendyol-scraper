@@ -23,13 +23,14 @@ Deno.test("seller offers include the winner and alternatives with independent pr
         price: { currency: "TRY", discountedPrice: { value: 62899 } },
         variants: [{ inStock: true }],
       },
+      { id: 333333, name: "Fallback Seller", price: { currency: "TRY", discountedPrice: { value: 0 }, sellingPrice: { value: 130 } } },
       { id: 275331, name: "Duplicate", price: { discountedPrice: { value: 1 } } },
       { id: "bad", name: "Invalid", price: { discountedPrice: { value: 1 } } },
       { id: 888, name: "Foreign currency", price: { currency: "USD", discountedPrice: { value: 50 } } },
     ],
   }, true);
 
-  assertEquals(offers.length, 3);
+  assertEquals(offers.length, 4);
   assertEquals(offers[0].merchant_id, "968");
   assertEquals(offers[0].price_tl, 62000);
   assertEquals(offers[1].merchant_id, "275331");
@@ -37,6 +38,7 @@ Deno.test("seller offers include the winner and alternatives with independent pr
   assertEquals(offers[1].in_stock, true);
   assertEquals(offers[2].merchant_name, "Referans Bilişim");
   assertEquals(offers[2].price_tl, 62899);
+  assertEquals(offers[3].price_tl, 130);
 });
 
 Deno.test("seller parser rejects missing prices and non-numeric seller IDs", () => {
