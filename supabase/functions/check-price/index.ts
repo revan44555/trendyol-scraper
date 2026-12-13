@@ -47,6 +47,10 @@ async function sha256Hex(value: string): Promise<string> {
   return Array.from(new Uint8Array(digest), (byte) => byte.toString(16).padStart(2, "0")).join("");
 }
 
+// A row that keeps failing is skipped after this many attempts. Without the cap it
+// stays at the head of the 20-row window forever and blocks newer notifications.
+const MAX_NOTIFICATION_ATTEMPTS = 10;
+
 async function deliverPendingNotifications(
   supabase: any,
   productId: string,
@@ -58,6 +62,7 @@ async function deliverPendingNotifications(
     .select("id,event_key,status,destination_chat_id,message_text")
     .eq("product_id", productId)
     .neq("status", "sent")
+    .lt("attempts", MAX_NOTIFICATION_ATTEMPTS)
     .order("created_at", { ascending: true })
     .limit(20);
   if (error) throw new Error("Pending Telegram notifications could not be loaded.");
