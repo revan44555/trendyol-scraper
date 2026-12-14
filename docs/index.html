@@ -312,7 +312,7 @@ const productForm=document.getElementById("product-form");
 const productUrlInput=document.getElementById("product-url");
 const productMessage=document.getElementById("product-form-message");
 function productFormNotice(message,kind=""){notice(productMessage,message,kind)}
-async function manageProduct(payload){const {data,error}=await sb.functions.invoke("manage-products",{body:payload});if(error)throw new Error(data?.error||error.message||"Server sorğusu uğursuz oldu.");if(!data||data.ok!==true)throw new Error(data?.error||"Əməliyyat tamamlanmadı.");return data}
+async function manageProduct(payload){const {data,error}=await sb.functions.invoke("manage-products",{body:payload});if(error){let serverMessage="";try{const body=await error.context?.json();serverMessage=body?.error||""}catch(e){}throw new Error(serverMessage||error.message||"Server sorğusu uğursuz oldu.")}if(!data||data.ok!==true)throw new Error(data?.error||"Əməliyyat tamamlanmadı.");return data}
 async function refreshTelegramLinkStatus(){
   const badge=document.getElementById("telegram-link-status");
   try{
