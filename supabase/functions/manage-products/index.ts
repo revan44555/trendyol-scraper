@@ -3,6 +3,7 @@ import { AppError } from "./errors.ts";
 import { isShortLinkHost, isTrendyolHost, validateProductUrl } from "./product_url.ts";
 import { parseVariantOptions } from "./product_variants.ts";
 import { parseSellerOffers } from "./product_sellers.ts";
+import { missingRecordError } from "./product_page.ts";
 
 const ALLOWED_ORIGIN = "https://revan44555.github.io";
 const MAX_TARGET_PRICE_TL = 10_000_000;
@@ -111,6 +112,8 @@ function imageUrl(value: unknown): string | null {
   }
 }
 
+const TRENDYOL_TR_COOKIE = "storefrontId=1; countryCode=TR; language=tr; platform=web";
+
 async function fetchProduct(rawUrl: string) {
   const initial = await resolveProductUrl(rawUrl);
   let target = initial.url;
@@ -127,6 +130,9 @@ async function fetchProduct(rawUrl: string) {
         "User-Agent": "Mozilla/5.0 (compatible; TrendyolPriceTracker/1.0)",
         "Accept": "text/html,application/xhtml+xml",
         "Accept-Language": "tr-TR,tr;q=0.9,en;q=0.7",
+        // Without the Turkish storefront cookies a server IP is bounced to
+        // /en/select-country, which has no product record (see trendyol/fetch.py).
+        "Cookie": TRENDYOL_TR_COOKIE,
       },
     });
 
@@ -155,7 +161,10 @@ async function fetchProduct(rawUrl: string) {
 
   const props = extractSharedProps(html);
   const product = props?.product;
-  if (!product || !product.id) throw new AppError("Məhsul məlumatı Trendyol səhifəsindən oxunmadı.");
+  if (!product || !product.id) {
+    console.warn("Trendyol page without product record", { status: response.status, path: finalUrl.pathname.slice(0, 120), length: html.length });
+    throw missingRecordError(finalUrl.pathname, html);
+  }
   if (String(product.id) !== initial.productId) throw new AppError("Linkdəki məhsul ID-si ilə Trendyol-dan gələn məhsul uyğun gəlmir.");
 
   const listing = product.merchantListing && typeof product.merchantListing === "object"
