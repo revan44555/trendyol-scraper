@@ -242,7 +242,7 @@ async function renderHome(q) {
     </section>
     <p class="eyebrow">Son güncellenenler</p>
     <div class="rail" id="rail" aria-label="Son güncellenen ürünler"></div>
-    <h2 class="h2"><span>${q ? "“" + esc(q) + "” için sonuçlar" : "Ürünler"}</span><span class="muted" id="count"></span></h2>
+    <h2 class="h2"><span>${q ? "“" + esc(q) + "” için sonuçlar" : "Ürün ara"}</span><span class="muted" id="count"></span></h2>
     <div class="grid" id="grid"><p class="muted">Yükleniyor…</p></div>`;
 
   document.querySelector("#search").addEventListener("submit", e => {
@@ -257,7 +257,7 @@ async function renderHome(q) {
     document.querySelector("#rail").innerHTML = items.length ? items.slice(0, 8).map(tile).join("") : "";
     document.querySelector("#grid").innerHTML = items.length
       ? items.map(card).join("")
-      : `<p class="muted">Eşleşen ürün yok. Takip başladığında ürünler burada görünür.</p>`;
+      : (!q ? `<p class="muted">Fiyat geçmişini görmek için ürün adını yazın.</p>` : /^https?:/i.test(q.trim()) ? `<p class="muted">Linkle arama desteklenmiyor. Ürünün adını yazın.</p>` : `<p class="muted">Eşleşen ürün yok. Takip başladığında ürünler burada görünür.</p>`);
   } catch (e) {
     if (my === renderId) document.querySelector("#grid").innerHTML = `<p class="muted">Ürünler şu an yüklenemedi. Biraz sonra tekrar deneyin.</p>`;
   }
